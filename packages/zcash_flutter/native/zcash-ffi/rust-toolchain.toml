@@ -1,0 +1,7 @@
+# The build hook installs this release and builds with it, so the library
+# does not depend on which toolchain a machine uses by default, or on there
+# being one. Rust 1.98 and later is needed for Apple binaries that the
+# iOS 27 and macOS 27 dyld accepts.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"

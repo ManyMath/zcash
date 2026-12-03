@@ -174,7 +174,7 @@ void main(List<String> args) async {
     } on ProcessException catch (e) {
       throw StateError(
         'Could not run ${e.executable}: ${e.message}. Install rustup from '
-        'https://rustup.rs and make sure cargo, rustc and rustup are on PATH.',
+        'https://rustup.rs and make sure rustup is on PATH.',
       );
     }
 

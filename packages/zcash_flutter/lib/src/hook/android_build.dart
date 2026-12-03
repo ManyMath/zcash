@@ -86,7 +86,9 @@ Future<String> buildAndroidLibrary({
   }
   final toolchainBin = File.fromUri(compiler).parent.path;
 
-  await ensureRustTarget(target.rustTriple);
+  final toolchain = pinnedRustToolchain(manifestDir);
+  await ensureRustToolchain(toolchain);
+  await ensureRustTarget(toolchain, target.rustTriple);
 
   final environment = androidCargoEnvironment(
     toolchainBin: toolchainBin,
@@ -102,7 +104,8 @@ Future<String> buildAndroidLibrary({
     );
   }
 
-  final result = await Process.run(
+  final result = await runRust(
+    toolchain,
     'cargo',
     androidCargoBuildArguments(
       manifestDir: manifestDir,

@@ -1,11 +1,28 @@
 @TestOn('vm')
 library;
 
+import 'dart:io';
+
 import 'package:test/test.dart';
 
 import 'package:zcash_flutter/src/hook/host_build.dart';
+import 'package:zcash_flutter/src/hook/rustup.dart';
 
 void main() {
+  test('builds with the release the crate pins', () {
+    expect(
+      pinnedRustToolchain('native/zcash-ffi'),
+      matches(RegExp(r'^\d+\.\d+\.\d+$')),
+    );
+
+    final crate = Directory.systemTemp.createTempSync('zcash_ffi_pin_');
+    addTearDown(() => crate.deleteSync(recursive: true));
+    File(
+      '${crate.path}/rust-toolchain.toml',
+    ).writeAsStringSync('[toolchain]\nprofile = "minimal"\n');
+    expect(() => pinnedRustToolchain(crate.path), throwsStateError);
+  });
+
   test('maps every desktop target to its Rust triple', () {
     expect(hostRustTriple('linux', 'x64'), 'x86_64-unknown-linux-gnu');
     expect(hostRustTriple('linux', 'arm64'), 'aarch64-unknown-linux-gnu');

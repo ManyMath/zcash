@@ -5,8 +5,9 @@ derivation, compact-block scanning, transaction building and lightwalletd sync.
 Re-exports `package:zcash`.
 
 The build hook compiles the crate with cargo as a code asset for the host,
-Android and iOS, so a Rust toolchain from [rustup](https://rustup.rs) must be
-on `PATH`. It uses the fixed production-wallet feature profile exported as
+Android and iOS, so [rustup](https://rustup.rs) must be on `PATH`. The hook
+installs the Rust release named in `native/zcash-ffi/rust-toolchain.toml` and
+builds with it; rustup needs no default toolchain. It uses the fixed production-wallet feature profile exported as
 `productionWalletNativeFeatureProfile`. Applications can call
 `requireProductionWalletNativeCapabilities(nativeCapabilities())` during
 initialization to fail clearly if an overridden library lacks that profile.

@@ -23,9 +23,9 @@ String hostRustTriple(String os, String architecture) =>
       ),
     };
 
-/// The triple rustc was built for, from `rustc -vV`.
-Future<String> rustcHostTriple() async {
-  final result = await Process.run('rustc', ['-vV']);
+/// The triple the rustc of [toolchain] was built for, from `rustc -vV`.
+Future<String> rustcHostTriple(String toolchain) async {
+  final result = await runRust(toolchain, 'rustc', ['-vV']);
   if (result.exitCode != 0) {
     throw StateError('rustc -vV failed (${result.exitCode}): ${result.stderr}');
   }
@@ -81,13 +81,16 @@ Future<String> buildHostLibrary({
   required String libraryFileName,
   required bool release,
 }) async {
-  final hostTriple = await rustcHostTriple();
+  final toolchain = pinnedRustToolchain(manifestDir);
+  await ensureRustToolchain(toolchain);
+  final hostTriple = await rustcHostTriple(toolchain);
   final cross = rustTriple != hostTriple;
   if (cross) {
-    await ensureRustTarget(rustTriple);
+    await ensureRustTarget(toolchain, rustTriple);
   }
 
-  final result = await Process.run(
+  final result = await runRust(
+    toolchain,
     'cargo',
     hostCargoBuildArguments(
       manifestDir: manifestDir,

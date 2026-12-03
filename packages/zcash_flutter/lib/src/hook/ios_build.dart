@@ -61,9 +61,12 @@ Future<String> buildIOSLibrary({
 }) async {
   final triple = iosRustTriple(architecture, simulator: simulator);
 
-  await ensureRustTarget(triple);
+  final toolchain = pinnedRustToolchain(manifestDir);
+  await ensureRustToolchain(toolchain);
+  await ensureRustTarget(toolchain, triple);
 
-  final result = await Process.run(
+  final result = await runRust(
+    toolchain,
     'cargo',
     iosCargoBuildArguments(
       manifestDir: manifestDir,
