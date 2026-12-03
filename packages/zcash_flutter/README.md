@@ -14,5 +14,16 @@ initialization to fail clearly if an overridden library lacks that profile.
 overrides the crate directory at build time and `ZCASH_FFI_CARGO_PROFILE`
 selects `release` (the default) or `debug`.
 
+An application that depends on this package but has no Zcash wallets can skip
+the native build. Nothing is compiled or bundled, and any call into the native
+library fails to find it:
+
+```yaml
+hooks:
+  user_defines:
+    zcash_flutter:
+      enabled: false
+```
+
 `example/` is a Flutter app and device check. The developer CLI lives in the
 repository as `packages/zcash_cli` and is not published.

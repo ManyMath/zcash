@@ -7,6 +7,7 @@ import 'package:path/path.dart' as path;
 import 'package:zcash_flutter/src/hook/android_build.dart';
 import 'package:zcash_flutter/src/hook/host_build.dart';
 import 'package:zcash_flutter/src/hook/ios_build.dart';
+import 'package:zcash_flutter/src/hook/user_defines.dart';
 
 const _assetName = 'src/ffi/zcash_native_assets.dart';
 const _libraryName = 'zcash_ffi';
@@ -96,8 +97,21 @@ List<File> crateFiles(String manifestDir) {
   return files;
 }
 
+/// One user-define, under `hooks.user_defines.zcash_flutter`:
+///
+/// - `enabled` (default true): false builds and bundles nothing. It is for an
+///   application that depends on this package but has no Zcash wallets; any
+///   call into the native library then fails to find it.
 void main(List<String> args) async {
   await build(args, (input, output) async {
+    if (!boolUserDefine(
+      'enabled',
+      input.userDefines['enabled'],
+      absent: true,
+    )) {
+      return;
+    }
+
     final targetOS = input.config.code.targetOS;
     final arch = input.config.code.targetArchitecture.toString();
 
