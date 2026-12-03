@@ -1,15 +1,13 @@
-// This is a generated file - do not edit.
 //
-// Generated from service.proto.
-
+//  Generated code. Do not modify.
+//  source: service.proto
+//
 // @dart = 3.3
 
 // ignore_for_file: annotate_overrides, camel_case_types, comment_references
-// ignore_for_file: constant_identifier_names
-// ignore_for_file: curly_braces_in_flow_control_structures
-// ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
-// ignore_for_file: non_constant_identifier_names, prefer_relative_imports
-// ignore_for_file: unused_import
+// ignore_for_file: constant_identifier_names, library_prefixes
+// ignore_for_file: non_constant_identifier_names, prefer_final_fields
+// ignore_for_file: unnecessary_import, unnecessary_this, unused_import
 
 import 'dart:convert' as $convert;
 import 'dart:core' as $core;
@@ -64,30 +62,9 @@ final $typed_data.Uint8List blockIDDescriptor = $convert.base64Decode(
 const BlockRange$json = {
   '1': 'BlockRange',
   '2': [
-    {
-      '1': 'start',
-      '3': 1,
-      '4': 1,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.BlockID',
-      '10': 'start'
-    },
-    {
-      '1': 'end',
-      '3': 2,
-      '4': 1,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.BlockID',
-      '10': 'end'
-    },
-    {
-      '1': 'poolTypes',
-      '3': 3,
-      '4': 3,
-      '5': 14,
-      '6': '.cash.z.wallet.sdk.rpc.PoolType',
-      '10': 'poolTypes'
-    },
+    {'1': 'start', '3': 1, '4': 1, '5': 11, '6': '.cash.z.wallet.sdk.rpc.BlockID', '10': 'start'},
+    {'1': 'end', '3': 2, '4': 1, '5': 11, '6': '.cash.z.wallet.sdk.rpc.BlockID', '10': 'end'},
+    {'1': 'poolTypes', '3': 3, '4': 3, '5': 14, '6': '.cash.z.wallet.sdk.rpc.PoolType', '10': 'poolTypes'},
   ],
 };
 
@@ -102,14 +79,7 @@ final $typed_data.Uint8List blockRangeDescriptor = $convert.base64Decode(
 const TxFilter$json = {
   '1': 'TxFilter',
   '2': [
-    {
-      '1': 'block',
-      '3': 1,
-      '4': 1,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.BlockID',
-      '10': 'block'
-    },
+    {'1': 'block', '3': 1, '4': 1, '5': 11, '6': '.cash.z.wallet.sdk.rpc.BlockID', '10': 'block'},
     {'1': 'index', '3': 2, '4': 1, '5': 4, '10': 'index'},
     {'1': 'hash', '3': 3, '4': 1, '5': 12, '10': 'hash'},
   ],
@@ -154,8 +124,8 @@ const ChainSpec$json = {
 };
 
 /// Descriptor for `ChainSpec`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List chainSpecDescriptor =
-    $convert.base64Decode('CglDaGFpblNwZWM=');
+final $typed_data.Uint8List chainSpecDescriptor = $convert.base64Decode(
+    'CglDaGFpblNwZWM=');
 
 @$core.Deprecated('Use emptyDescriptor instead')
 const Empty$json = {
@@ -163,8 +133,8 @@ const Empty$json = {
 };
 
 /// Descriptor for `Empty`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List emptyDescriptor =
-    $convert.base64Decode('CgVFbXB0eQ==');
+final $typed_data.Uint8List emptyDescriptor = $convert.base64Decode(
+    'CgVFbXB0eQ==');
 
 @$core.Deprecated('Use lightdInfoDescriptor instead')
 const LightdInfo$json = {
@@ -174,20 +144,8 @@ const LightdInfo$json = {
     {'1': 'vendor', '3': 2, '4': 1, '5': 9, '10': 'vendor'},
     {'1': 'taddrSupport', '3': 3, '4': 1, '5': 8, '10': 'taddrSupport'},
     {'1': 'chainName', '3': 4, '4': 1, '5': 9, '10': 'chainName'},
-    {
-      '1': 'saplingActivationHeight',
-      '3': 5,
-      '4': 1,
-      '5': 4,
-      '10': 'saplingActivationHeight'
-    },
-    {
-      '1': 'consensusBranchId',
-      '3': 6,
-      '4': 1,
-      '5': 9,
-      '10': 'consensusBranchId'
-    },
+    {'1': 'saplingActivationHeight', '3': 5, '4': 1, '5': 4, '10': 'saplingActivationHeight'},
+    {'1': 'consensusBranchId', '3': 6, '4': 1, '5': 9, '10': 'consensusBranchId'},
     {'1': 'blockHeight', '3': 7, '4': 1, '5': 4, '10': 'blockHeight'},
     {'1': 'gitCommit', '3': 8, '4': 1, '5': 9, '10': 'gitCommit'},
     {'1': 'branch', '3': 9, '4': 1, '5': 9, '10': 'branch'},
@@ -195,23 +153,11 @@ const LightdInfo$json = {
     {'1': 'buildUser', '3': 11, '4': 1, '5': 9, '10': 'buildUser'},
     {'1': 'estimatedHeight', '3': 12, '4': 1, '5': 4, '10': 'estimatedHeight'},
     {'1': 'zcashdBuild', '3': 13, '4': 1, '5': 9, '10': 'zcashdBuild'},
-    {
-      '1': 'zcashdSubversion',
-      '3': 14,
-      '4': 1,
-      '5': 9,
-      '10': 'zcashdSubversion'
-    },
+    {'1': 'zcashdSubversion', '3': 14, '4': 1, '5': 9, '10': 'zcashdSubversion'},
     {'1': 'donationAddress', '3': 15, '4': 1, '5': 9, '10': 'donationAddress'},
     {'1': 'upgradeName', '3': 16, '4': 1, '5': 9, '10': 'upgradeName'},
     {'1': 'upgradeHeight', '3': 17, '4': 1, '5': 4, '10': 'upgradeHeight'},
-    {
-      '1': 'lightwalletProtocolVersion',
-      '3': 18,
-      '4': 1,
-      '5': 9,
-      '10': 'lightwalletProtocolVersion'
-    },
+    {'1': 'lightwalletProtocolVersion', '3': 18, '4': 1, '5': 9, '10': 'lightwalletProtocolVersion'},
   ],
 };
 
@@ -236,23 +182,15 @@ const TransparentAddressBlockFilter$json = {
   '1': 'TransparentAddressBlockFilter',
   '2': [
     {'1': 'address', '3': 1, '4': 1, '5': 9, '10': 'address'},
-    {
-      '1': 'range',
-      '3': 2,
-      '4': 1,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.BlockRange',
-      '10': 'range'
-    },
+    {'1': 'range', '3': 2, '4': 1, '5': 11, '6': '.cash.z.wallet.sdk.rpc.BlockRange', '10': 'range'},
   ],
 };
 
 /// Descriptor for `TransparentAddressBlockFilter`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List transparentAddressBlockFilterDescriptor =
-    $convert.base64Decode(
-        'Ch1UcmFuc3BhcmVudEFkZHJlc3NCbG9ja0ZpbHRlchIYCgdhZGRyZXNzGAEgASgJUgdhZGRyZX'
-        'NzEjcKBXJhbmdlGAIgASgLMiEuY2FzaC56LndhbGxldC5zZGsucnBjLkJsb2NrUmFuZ2VSBXJh'
-        'bmdl');
+final $typed_data.Uint8List transparentAddressBlockFilterDescriptor = $convert.base64Decode(
+    'Ch1UcmFuc3BhcmVudEFkZHJlc3NCbG9ja0ZpbHRlchIYCgdhZGRyZXNzGAEgASgJUgdhZGRyZX'
+    'NzEjcKBXJhbmdlGAIgASgLMiEuY2FzaC56LndhbGxldC5zZGsucnBjLkJsb2NrUmFuZ2VSBXJh'
+    'bmdl');
 
 @$core.Deprecated('Use durationDescriptor instead')
 const Duration$json = {
@@ -263,8 +201,8 @@ const Duration$json = {
 };
 
 /// Descriptor for `Duration`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List durationDescriptor = $convert
-    .base64Decode('CghEdXJhdGlvbhIeCgppbnRlcnZhbFVzGAEgASgDUgppbnRlcnZhbFVz');
+final $typed_data.Uint8List durationDescriptor = $convert.base64Decode(
+    'CghEdXJhdGlvbhIeCgppbnRlcnZhbFVzGAEgASgDUgppbnRlcnZhbFVz');
 
 @$core.Deprecated('Use pingResponseDescriptor instead')
 const PingResponse$json = {
@@ -289,8 +227,8 @@ const Address$json = {
 };
 
 /// Descriptor for `Address`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List addressDescriptor =
-    $convert.base64Decode('CgdBZGRyZXNzEhgKB2FkZHJlc3MYASABKAlSB2FkZHJlc3M=');
+final $typed_data.Uint8List addressDescriptor = $convert.base64Decode(
+    'CgdBZGRyZXNzEhgKB2FkZHJlc3MYASABKAlSB2FkZHJlc3M=');
 
 @$core.Deprecated('Use addressListDescriptor instead')
 const AddressList$json = {
@@ -313,28 +251,15 @@ const Balance$json = {
 };
 
 /// Descriptor for `Balance`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List balanceDescriptor = $convert
-    .base64Decode('CgdCYWxhbmNlEhoKCHZhbHVlWmF0GAEgASgDUgh2YWx1ZVphdA==');
+final $typed_data.Uint8List balanceDescriptor = $convert.base64Decode(
+    'CgdCYWxhbmNlEhoKCHZhbHVlWmF0GAEgASgDUgh2YWx1ZVphdA==');
 
 @$core.Deprecated('Use getMempoolTxRequestDescriptor instead')
 const GetMempoolTxRequest$json = {
   '1': 'GetMempoolTxRequest',
   '2': [
-    {
-      '1': 'exclude_txid_suffixes',
-      '3': 1,
-      '4': 3,
-      '5': 12,
-      '10': 'excludeTxidSuffixes'
-    },
-    {
-      '1': 'poolTypes',
-      '3': 3,
-      '4': 3,
-      '5': 14,
-      '6': '.cash.z.wallet.sdk.rpc.PoolType',
-      '10': 'poolTypes'
-    },
+    {'1': 'exclude_txid_suffixes', '3': 1, '4': 3, '5': 12, '10': 'excludeTxidSuffixes'},
+    {'1': 'poolTypes', '3': 3, '4': 3, '5': 14, '6': '.cash.z.wallet.sdk.rpc.PoolType', '10': 'poolTypes'},
   ],
   '9': [
     {'1': 2, '2': 3},
@@ -373,14 +298,7 @@ const GetSubtreeRootsArg$json = {
   '1': 'GetSubtreeRootsArg',
   '2': [
     {'1': 'startIndex', '3': 1, '4': 1, '5': 13, '10': 'startIndex'},
-    {
-      '1': 'shieldedProtocol',
-      '3': 2,
-      '4': 1,
-      '5': 14,
-      '6': '.cash.z.wallet.sdk.rpc.ShieldedProtocol',
-      '10': 'shieldedProtocol'
-    },
+    {'1': 'shieldedProtocol', '3': 2, '4': 1, '5': 14, '6': '.cash.z.wallet.sdk.rpc.ShieldedProtocol', '10': 'shieldedProtocol'},
     {'1': 'maxEntries', '3': 3, '4': 1, '5': 13, '10': 'maxEntries'},
   ],
 };
@@ -397,20 +315,8 @@ const SubtreeRoot$json = {
   '1': 'SubtreeRoot',
   '2': [
     {'1': 'rootHash', '3': 2, '4': 1, '5': 12, '10': 'rootHash'},
-    {
-      '1': 'completingBlockHash',
-      '3': 3,
-      '4': 1,
-      '5': 12,
-      '10': 'completingBlockHash'
-    },
-    {
-      '1': 'completingBlockHeight',
-      '3': 4,
-      '4': 1,
-      '5': 4,
-      '10': 'completingBlockHeight'
-    },
+    {'1': 'completingBlockHash', '3': 3, '4': 1, '5': 12, '10': 'completingBlockHash'},
+    {'1': 'completingBlockHeight', '3': 4, '4': 1, '5': 4, '10': 'completingBlockHeight'},
   ],
 };
 
@@ -460,19 +366,12 @@ final $typed_data.Uint8List getAddressUtxosReplyDescriptor = $convert.base64Deco
 const GetAddressUtxosReplyList$json = {
   '1': 'GetAddressUtxosReplyList',
   '2': [
-    {
-      '1': 'addressUtxos',
-      '3': 1,
-      '4': 3,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.GetAddressUtxosReply',
-      '10': 'addressUtxos'
-    },
+    {'1': 'addressUtxos', '3': 1, '4': 3, '5': 11, '6': '.cash.z.wallet.sdk.rpc.GetAddressUtxosReply', '10': 'addressUtxos'},
   ],
 };
 
 /// Descriptor for `GetAddressUtxosReplyList`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List getAddressUtxosReplyListDescriptor =
-    $convert.base64Decode(
-        'ChhHZXRBZGRyZXNzVXR4b3NSZXBseUxpc3QSTwoMYWRkcmVzc1V0eG9zGAEgAygLMisuY2FzaC'
-        '56LndhbGxldC5zZGsucnBjLkdldEFkZHJlc3NVdHhvc1JlcGx5UgxhZGRyZXNzVXR4b3M=');
+final $typed_data.Uint8List getAddressUtxosReplyListDescriptor = $convert.base64Decode(
+    'ChhHZXRBZGRyZXNzVXR4b3NSZXBseUxpc3QSTwoMYWRkcmVzc1V0eG9zGAEgAygLMisuY2FzaC'
+    '56LndhbGxldC5zZGsucnBjLkdldEFkZHJlc3NVdHhvc1JlcGx5UgxhZGRyZXNzVXR4b3M=');
+

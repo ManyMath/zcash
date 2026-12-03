@@ -18,8 +18,8 @@ environment:
 dependencies:
   http: ^1.6.0
   fixnum: ^1.1.0
-  grpc: ^5.1.0
-  protobuf: ^6.0.0
+  grpc: ^4.2.0
+  protobuf: ^4.1.0
   crypto: ^3.0.0
 
 dev_dependencies:

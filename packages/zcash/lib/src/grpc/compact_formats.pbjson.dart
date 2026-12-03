@@ -1,15 +1,13 @@
-// This is a generated file - do not edit.
 //
-// Generated from compact_formats.proto.
-
+//  Generated code. Do not modify.
+//  source: compact_formats.proto
+//
 // @dart = 3.3
 
 // ignore_for_file: annotate_overrides, camel_case_types, comment_references
-// ignore_for_file: constant_identifier_names
-// ignore_for_file: curly_braces_in_flow_control_structures
-// ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
-// ignore_for_file: non_constant_identifier_names, prefer_relative_imports
-// ignore_for_file: unused_import
+// ignore_for_file: constant_identifier_names, library_prefixes
+// ignore_for_file: non_constant_identifier_names, prefer_final_fields
+// ignore_for_file: unnecessary_import, unnecessary_this, unused_import
 
 import 'dart:convert' as $convert;
 import 'dart:core' as $core;
@@ -19,27 +17,9 @@ import 'dart:typed_data' as $typed_data;
 const ChainMetadata$json = {
   '1': 'ChainMetadata',
   '2': [
-    {
-      '1': 'saplingCommitmentTreeSize',
-      '3': 1,
-      '4': 1,
-      '5': 13,
-      '10': 'saplingCommitmentTreeSize'
-    },
-    {
-      '1': 'orchardCommitmentTreeSize',
-      '3': 2,
-      '4': 1,
-      '5': 13,
-      '10': 'orchardCommitmentTreeSize'
-    },
-    {
-      '1': 'ironwoodCommitmentTreeSize',
-      '3': 3,
-      '4': 1,
-      '5': 13,
-      '10': 'ironwoodCommitmentTreeSize'
-    },
+    {'1': 'saplingCommitmentTreeSize', '3': 1, '4': 1, '5': 13, '10': 'saplingCommitmentTreeSize'},
+    {'1': 'orchardCommitmentTreeSize', '3': 2, '4': 1, '5': 13, '10': 'orchardCommitmentTreeSize'},
+    {'1': 'ironwoodCommitmentTreeSize', '3': 3, '4': 1, '5': 13, '10': 'ironwoodCommitmentTreeSize'},
   ],
 };
 
@@ -60,22 +40,8 @@ const CompactBlock$json = {
     {'1': 'prevHash', '3': 4, '4': 1, '5': 12, '10': 'prevHash'},
     {'1': 'time', '3': 5, '4': 1, '5': 13, '10': 'time'},
     {'1': 'header', '3': 6, '4': 1, '5': 12, '10': 'header'},
-    {
-      '1': 'vtx',
-      '3': 7,
-      '4': 3,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.CompactTx',
-      '10': 'vtx'
-    },
-    {
-      '1': 'chainMetadata',
-      '3': 8,
-      '4': 1,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.ChainMetadata',
-      '10': 'chainMetadata'
-    },
+    {'1': 'vtx', '3': 7, '4': 3, '5': 11, '6': '.cash.z.wallet.sdk.rpc.CompactTx', '10': 'vtx'},
+    {'1': 'chainMetadata', '3': 8, '4': 1, '5': 11, '6': '.cash.z.wallet.sdk.rpc.ChainMetadata', '10': 'chainMetadata'},
   ],
 };
 
@@ -95,54 +61,12 @@ const CompactTx$json = {
     {'1': 'index', '3': 1, '4': 1, '5': 4, '10': 'index'},
     {'1': 'txid', '3': 2, '4': 1, '5': 12, '10': 'txid'},
     {'1': 'fee', '3': 3, '4': 1, '5': 13, '10': 'fee'},
-    {
-      '1': 'spends',
-      '3': 4,
-      '4': 3,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.CompactSaplingSpend',
-      '10': 'spends'
-    },
-    {
-      '1': 'outputs',
-      '3': 5,
-      '4': 3,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.CompactSaplingOutput',
-      '10': 'outputs'
-    },
-    {
-      '1': 'actions',
-      '3': 6,
-      '4': 3,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.CompactOrchardAction',
-      '10': 'actions'
-    },
-    {
-      '1': 'ironwoodActions',
-      '3': 9,
-      '4': 3,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.CompactOrchardAction',
-      '10': 'ironwoodActions'
-    },
-    {
-      '1': 'vin',
-      '3': 7,
-      '4': 3,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.CompactTxIn',
-      '10': 'vin'
-    },
-    {
-      '1': 'vout',
-      '3': 8,
-      '4': 3,
-      '5': 11,
-      '6': '.cash.z.wallet.sdk.rpc.TxOut',
-      '10': 'vout'
-    },
+    {'1': 'spends', '3': 4, '4': 3, '5': 11, '6': '.cash.z.wallet.sdk.rpc.CompactSaplingSpend', '10': 'spends'},
+    {'1': 'outputs', '3': 5, '4': 3, '5': 11, '6': '.cash.z.wallet.sdk.rpc.CompactSaplingOutput', '10': 'outputs'},
+    {'1': 'actions', '3': 6, '4': 3, '5': 11, '6': '.cash.z.wallet.sdk.rpc.CompactOrchardAction', '10': 'actions'},
+    {'1': 'ironwoodActions', '3': 9, '4': 3, '5': 11, '6': '.cash.z.wallet.sdk.rpc.CompactOrchardAction', '10': 'ironwoodActions'},
+    {'1': 'vin', '3': 7, '4': 3, '5': 11, '6': '.cash.z.wallet.sdk.rpc.CompactTxIn', '10': 'vin'},
+    {'1': 'vout', '3': 8, '4': 3, '5': 11, '6': '.cash.z.wallet.sdk.rpc.TxOut', '10': 'vout'},
   ],
 };
 
@@ -195,8 +119,8 @@ const CompactSaplingSpend$json = {
 };
 
 /// Descriptor for `CompactSaplingSpend`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List compactSaplingSpendDescriptor = $convert
-    .base64Decode('ChNDb21wYWN0U2FwbGluZ1NwZW5kEg4KAm5mGAEgASgMUgJuZg==');
+final $typed_data.Uint8List compactSaplingSpendDescriptor = $convert.base64Decode(
+    'ChNDb21wYWN0U2FwbGluZ1NwZW5kEg4KAm5mGAEgASgMUgJuZg==');
 
 @$core.Deprecated('Use compactSaplingOutputDescriptor instead')
 const CompactSaplingOutput$json = {
@@ -229,3 +153,4 @@ final $typed_data.Uint8List compactOrchardActionDescriptor = $convert.base64Deco
     'ChRDb21wYWN0T3JjaGFyZEFjdGlvbhIcCgludWxsaWZpZXIYASABKAxSCW51bGxpZmllchIQCg'
     'NjbXgYAiABKAxSA2NteBIiCgxlcGhlbWVyYWxLZXkYAyABKAxSDGVwaGVtZXJhbEtleRIeCgpj'
     'aXBoZXJ0ZXh0GAQgASgMUgpjaXBoZXJ0ZXh0');
+
