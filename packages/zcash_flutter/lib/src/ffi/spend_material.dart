@@ -65,7 +65,21 @@ class NativeLightwalletdSpendMaterialSource
   }
 }
 
-/// Reacquires witnesses and note reconstruction fields for one Ironwood build.
+/// How many blocks [acquireNativeSpendMaterial] downloads and scans at once.
+const defaultSpendMaterialChunkBlocks = 1000;
+
+/// Reacquires witnesses and note reconstruction fields for one build that
+/// spends notes of the request's pool.
+///
+/// The range from the oldest note to the anchor is read [chunkBlocks] at a
+/// time, with the witnesses of each piece carried into the next, so that its
+/// length is not bounded by memory. [onProgress] is told how many of its
+/// blocks have been scanned.
+///
+/// The material's scan also carries the roots of the other shielded trees at
+/// the anchor, as the node's tree state gives them: a transaction that spends
+/// from one pool into another names a root of each. Such a root is null when
+/// its tree is empty.
 ///
 /// The wallet remains untouched. The returned material is intentionally not a
 /// serializable wallet model and should be discarded after transaction build.
@@ -73,7 +87,13 @@ Future<ZcashSpendMaterial> acquireNativeSpendMaterial({
   required ZcashWalletSyncState wallet,
   required ZcashSpendMaterialRequest request,
   required ZcashSpendMaterialSource source,
+  int chunkBlocks = defaultSpendMaterialChunkBlocks,
+  void Function(int scannedBlocks, int totalBlocks)? onProgress,
 }) async {
+  if (chunkBlocks < 1) {
+    throw ArgumentError.value(chunkBlocks, 'chunkBlocks', 'must be positive');
+  }
+  final pool = request.pool;
   _requireWalletSelection(wallet, request);
 
   final start = request.earliestNoteHeight;
@@ -83,31 +103,116 @@ Future<ZcashSpendMaterial> acquireNativeSpendMaterial({
       'continuous witness scan can begin',
     );
   }
-  final priorState = await source.fetchTreeState(start - 1);
-  final cursor = ZcashLightwalletdSyncCursor.fromTreeState(priorState);
-  final served = await source.fetchRange(start, request.anchorHeight);
-  final envelope = cursor.scanInputFor(
-    served,
-    network: source.network,
-    includeOrchardWitnesses: true,
-    watchedNullifiers: ZcashWatchedNullifiers.forPool(
-      request.pool,
-      request.noteIdentities.map((identity) => identity.nullifier),
+  final wanted = {
+    for (final identity in request.noteIdentities) identity.key: identity,
+  };
+  final watched = ZcashWatchedNullifiers.forPool(
+    pool,
+    request.noteIdentities.map((identity) => identity.nullifier),
+  );
+  final total = request.anchorHeight - start + 1;
+
+  var cursor = ZcashLightwalletdSyncCursor.fromTreeState(
+    await source.fetchTreeState(start - 1),
+  );
+  // The witnesses of the selected notes found so far, by note key, rooted at
+  // the end of the last piece.
+  var witnesses = <String, String>{};
+  final found = <String, ZcashScannedNote>{};
+  final spends = <ZcashObservedSpend>[];
+  final diagnostics = <ZcashScanBlockDiagnostic>[];
+  var scannedBlocks = 0;
+  late ZcashLightwalletdScanSource served;
+  late TreeState anchorState;
+  late ZcashScanResult scanned;
+  for (var from = start; from <= request.anchorHeight; from += chunkBlocks) {
+    final to = from + chunkBlocks - 1 < request.anchorHeight
+        ? from + chunkBlocks - 1
+        : request.anchorHeight;
+    served = await source.fetchRange(from, to);
+    final envelope = cursor.scanInputFor(
+      served,
+      network: source.network,
+      includeSaplingWitnesses: pool == 'sapling',
+      includeOrchardWitnesses: pool != 'sapling',
+      watchedNullifiers: watched,
+      trackedWitnesses: ZcashTrackedWitnesses.forPool(pool, witnesses),
+    );
+    anchorState = await source.fetchTreeState(to);
+    cursor = cursor.advance(scanned: served, treeState: anchorState);
+    scanned = await source.scan(envelope);
+
+    final range = scanned.scannedHeightRange;
+    if (range == null ||
+        range.start != from ||
+        range.end != to ||
+        scanned.scannedBlocks != served.blocks.length ||
+        ZcashSpendMaterial.anchorOf(scanned, pool) == null) {
+      throw ZcashModelException(
+        'native spend-material acquisition must report the exact continuous '
+        'range from the earliest selected note through the requested $pool '
+        'anchor, and the resulting $pool root',
+      );
+    }
+    final advanced =
+        scanned.advancedWitnesses?.forPoolNamed(pool) ??
+        const <String, String>{};
+    if (advanced.length != witnesses.length ||
+        witnesses.keys.any((key) => !advanced.containsKey(key))) {
+      throw ZcashModelException(
+        'the native scan did not advance the witnesses it was given, so the '
+        'witnesses of the earlier blocks cannot be carried to the anchor',
+      );
+    }
+    witnesses = {...advanced};
+    for (final note in scanned.notes) {
+      final key = '${note.tx}:${note.output}';
+      if (note.pool != pool || !wanted.containsKey(key)) continue;
+      final witness = note.witness;
+      if (found.containsKey(key) || witness == null) {
+        throw ZcashModelException(
+          'the reacquired $pool note is missing its witness or was found '
+          'twice in the continuous range',
+        );
+      }
+      found[key] = note;
+      witnesses[key] = witness;
+    }
+    spends.addAll(scanned.spends);
+    diagnostics.addAll(scanned.diagnostics);
+    scannedBlocks += scanned.scannedBlocks;
+    onProgress?.call(to - start + 1, total);
+  }
+
+  final whole = ZcashScanResult(
+    scannedBlocks: scannedBlocks,
+    discoveredNotes: found.length,
+    totalValue: found.values.fold(0, (sum, note) => sum + note.value),
+    notes: [
+      for (final entry in found.entries)
+        _withWitness(entry.value, witnesses[entry.key]!),
+    ],
+    spends: spends,
+    scannedHeightRange: CompactBlockScanRange(
+      start: start,
+      end: request.anchorHeight,
     ),
+    orderedBlocks: scannedBlocks,
+    diagnostics: diagnostics,
+    orchardActions: scanned.orchardActions,
+    saplingAnchor: scanned.saplingAnchor,
+    orchardAnchor: scanned.orchardAnchor,
+    ironwoodAnchor: scanned.ironwoodAnchor,
   );
 
-  final anchorState = await source.fetchTreeState(request.anchorHeight);
-  cursor.advance(scanned: served, treeState: anchorState);
-  final scanned = await source.scan(envelope);
-
-  _requireExactScannedRange(scanned, request, served);
-  await _requireExactIronwoodAnchor(
+  final boundary = await _requireExactAnchor(
     source: source,
-    scanned: scanned,
+    pool: pool,
+    scanned: whole,
     anchorState: anchorState,
   );
-  final selected = _requireExactSelectedNotes(scanned, request);
-  _requireStillUnspent(scanned, request);
+  final selected = _requireExactSelectedNotes(whole, request);
+  _requireStillUnspent(whole, request);
 
   await _requireUnchangedAnchor(
     source: source,
@@ -117,112 +222,163 @@ Future<ZcashSpendMaterial> acquireNativeSpendMaterial({
   );
 
   final buildScan = ZcashScanResult(
-    scannedBlocks: scanned.scannedBlocks,
+    scannedBlocks: whole.scannedBlocks,
     discoveredNotes: selected.length,
     totalValue: selected.fold(0, (sum, note) => sum + note.value),
     notes: selected,
-    scannedHeightRange: scanned.scannedHeightRange,
-    orderedBlocks: scanned.orderedBlocks,
-    diagnostics: scanned.diagnostics,
-    orchardActions: scanned.orchardActions,
-    saplingAnchor: scanned.saplingAnchor,
-    orchardAnchor: scanned.orchardAnchor,
-    ironwoodAnchor: scanned.ironwoodAnchor,
+    scannedHeightRange: whole.scannedHeightRange,
+    orderedBlocks: whole.orderedBlocks,
+    diagnostics: whole.diagnostics,
+    orchardActions: whole.orchardActions,
+    saplingAnchor: whole.saplingAnchor ?? boundary.saplingAnchor,
+    orchardAnchor: whole.orchardAnchor ?? boundary.orchardAnchor,
+    ironwoodAnchor: whole.ironwoodAnchor ?? boundary.ironwoodAnchor,
   );
   return ZcashSpendMaterial.verified(
     accountFingerprint: request.accountFingerprint,
-    pool: request.pool,
+    pool: pool,
     anchorHeight: request.anchorHeight,
     anchorBlockHash: served.lastBlockHash!,
     scan: buildScan,
   );
 }
 
-Future<void> _requireExactIronwoodAnchor({
+ZcashScannedNote _withWitness(ZcashScannedNote note, String witness) =>
+    ZcashScannedNote(
+      height: note.height,
+      tx: note.tx,
+      output: note.output,
+      value: note.value,
+      pool: note.pool,
+      nullifier: note.nullifier,
+      commitmentPosition: note.commitmentPosition,
+      isChange: note.isChange,
+      witness: witness,
+      recipient: note.recipient,
+      rseed: note.rseed,
+      rho: note.rho,
+      noteVersion: note.noteVersion,
+      blockHash: note.blockHash,
+    );
+
+String? _frontierOf(TreeState state, String pool) => switch (pool) {
+  'sapling' => state.sapling?.finalState,
+  'orchard' => state.orchard?.finalState,
+  _ => state.ironwood?.finalState,
+};
+
+/// The scan's root has to be the root of the node's tree at the anchor,
+/// which a scan of no blocks derives from the tree state. Returns that scan,
+/// with the roots of all three trees there.
+Future<ZcashScanResult> _requireExactAnchor({
   required ZcashSpendMaterialSource source,
+  required String pool,
   required ZcashScanResult scanned,
   required TreeState anchorState,
 }) async {
-  final frontier = anchorState.ironwood?.finalState;
+  final frontier = _frontierOf(anchorState, pool);
   if (frontier == null || frontier.isEmpty) {
     throw ZcashModelException(
-      'the requested Ironwood anchor tree has no frontier, so the scan root '
+      'the requested $pool anchor tree has no frontier, so the scan root '
       'cannot be tied to the node tree at that height',
     );
   }
+  String? present(String name) {
+    final other = _frontierOf(anchorState, name);
+    return other == null || other.isEmpty ? null : other;
+  }
+
+  final sapling = present('sapling');
   final boundary = await source.scan(
     ScanInputEnvelope(
       network: source.network,
+      includeSaplingWitnesses: sapling != null,
       includeOrchardWitnesses: true,
-      priorIronwoodFrontier: frontier,
+      priorSaplingFrontier: sapling,
+      priorOrchardFrontier: present('orchard'),
+      priorIronwoodFrontier: present('ironwood'),
       blocks: const [],
     ),
   );
+  final root = ZcashSpendMaterial.anchorOf(boundary, pool);
   if (boundary.scannedBlocks != 0 ||
-      boundary.ironwoodAnchor == null ||
-      boundary.ironwoodAnchor != scanned.ironwoodAnchor) {
+      root == null ||
+      root != ZcashSpendMaterial.anchorOf(scanned, pool)) {
     throw ZcashModelException(
-      'the continuous scan reported an Ironwood anchor root that is not the '
+      'the continuous scan reported a $pool anchor root that is not the '
       'exact root independently derived from the anchor tree state',
     );
   }
+  return boundary;
 }
 
 void _requireWalletSelection(
   ZcashWalletSyncState wallet,
   ZcashSpendMaterialRequest request,
 ) {
+  final pool = request.pool;
+  final (fingerprint, notes, storedSpends) = switch (pool) {
+    'sapling' => (
+      wallet.sapling.accountFingerprint,
+      wallet.sapling.notes,
+      wallet.sapling.spends,
+    ),
+    'orchard' => (
+      wallet.orchard.accountFingerprint,
+      wallet.orchard.notes,
+      wallet.orchard.spends,
+    ),
+    _ => (
+      wallet.ironwood.accountFingerprint,
+      wallet.ironwood.notes,
+      wallet.ironwood.spends,
+    ),
+  };
   if (request.accountFingerprint != wallet.accountFingerprint ||
-      wallet.ironwood.accountFingerprint != wallet.accountFingerprint) {
+      fingerprint != wallet.accountFingerprint) {
     throw ZcashModelException(
-      'the spend-material request and Ironwood store must belong to the '
+      'the spend-material request and $pool store must belong to the '
       'wallet account being used for acquisition',
     );
   }
   final storedByKey = {
-    for (final note in wallet.ironwood.notes) '${note.tx}:${note.output}': note,
+    for (final note in notes) '${note.tx}:${note.output}': note,
   };
-  final spent = {for (final spend in wallet.ironwood.spends) spend.nullifier};
+  final spent = {for (final spend in storedSpends) spend.nullifier};
   for (final identity in request.noteIdentities) {
     final stored = storedByKey[identity.key];
     if (stored == null || !identity.matches(stored)) {
       throw ZcashModelException(
-        'a requested Ironwood note identity does not exactly match the '
+        'a requested $pool note identity does not exactly match the '
         'durable note held by this wallet',
       );
     }
     if (spent.contains(identity.nullifier)) {
       throw ZcashModelException(
-        'a requested Ironwood note is already spent in the durable wallet '
+        'a requested $pool note is already spent in the durable wallet '
         'state',
       );
     }
   }
 }
 
-void _requireExactScannedRange(
-  ZcashScanResult scanned,
-  ZcashSpendMaterialRequest request,
-  ZcashLightwalletdScanSource served,
-) {
-  final range = scanned.scannedHeightRange;
-  if (range == null ||
-      range.start != request.earliestNoteHeight ||
-      range.end != request.anchorHeight ||
-      scanned.scannedBlocks != served.blocks.length ||
-      scanned.ironwoodAnchor == null) {
-    throw ZcashModelException(
-      'native spend-material acquisition must report the exact continuous '
-      'range from the earliest selected note through the requested Ironwood '
-      'anchor, and the resulting Ironwood root',
-    );
-  }
-}
+bool _isBuildable(ZcashScannedNote note) => switch (note.pool) {
+  'sapling' =>
+    SaplingNoteSet.fromScan(notes: [note]).tracked.single.status ==
+        SaplingNoteStatus.spendable,
+  'orchard' =>
+    OrchardNoteSet.fromScan(notes: [note]).tracked.single.status ==
+        OrchardNoteStatus.migratable,
+  _ =>
+    IronwoodNoteSet.fromScan(notes: [note]).tracked.single.status ==
+        IronwoodNoteStatus.spendable,
+};
 
 List<ZcashScannedNote> _requireExactSelectedNotes(
   ZcashScanResult scanned,
   ZcashSpendMaterialRequest request,
 ) {
+  final pool = request.pool;
   final discoveredByKey = {
     for (final note in scanned.notes) '${note.tx}:${note.output}': note,
   };
@@ -231,16 +387,13 @@ List<ZcashScannedNote> _requireExactSelectedNotes(
     final note = discoveredByKey[identity.key];
     if (note == null || !identity.matches(note)) {
       throw ZcashModelException(
-        'the reacquired Ironwood note identity does not exactly match the '
+        'the reacquired $pool note identity does not exactly match the '
         'durable note selected by the wallet',
       );
     }
-    final status = IronwoodNoteSet.fromScan(
-      notes: [note],
-    ).tracked.single.status;
-    if (status != IronwoodNoteStatus.spendable) {
+    if (!_isBuildable(note)) {
       throw ZcashModelException(
-        'the reacquired Ironwood note is missing its witness or note '
+        'the reacquired $pool note is missing its witness or note '
         'reconstruction fields and cannot be passed to a transaction build',
       );
     }
@@ -260,8 +413,8 @@ void _requireStillUnspent(
     if (spend.pool == request.pool &&
         selectedNullifiers.contains(spend.nullifier)) {
       throw ZcashModelException(
-        'a selected Ironwood note was spent in the continuous range used to '
-        'acquire its witness',
+        'a selected ${request.pool} note was spent in the continuous range '
+        'used to acquire its witness',
       );
     }
   }
@@ -301,7 +454,10 @@ Future<void> _requireUnchangedAnchor({
       repeatedStateHash == null ||
       firstStateHash == null ||
       repeatedStateHash != firstStateHash ||
-      repeatedState.ironwood?.finalState != anchorState.ironwood?.finalState) {
+      ZcashSpendMaterialRequest.shieldedPools.any(
+        (pool) =>
+            _frontierOf(repeatedState, pool) != _frontierOf(anchorState, pool),
+      )) {
     throw ZcashChainReorgException(
       height: request.anchorHeight,
       expectedPrevHash: firstStateHash,

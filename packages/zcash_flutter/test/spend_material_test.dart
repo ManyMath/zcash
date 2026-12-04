@@ -30,37 +30,51 @@ CompactBlock _block(int height) => CompactBlock()
     ..orchardCommitmentTreeSize = 0
     ..ironwoodCommitmentTreeSize = 1);
 
-TreeState _treeState(int height, {String ironwood = 'frontier'}) => TreeState(
+TreeState _treeState(
+  int height, {
+  String ironwood = 'frontier',
+  String sapling = '',
+}) => TreeState(
   height: height,
   hash: reverseTxidByteOrder(_hashHex(height)),
   time: 0,
-  sapling: const ShieldedTree(finalState: ''),
+  sapling: ShieldedTree(finalState: sapling),
   orchard: const ShieldedTree(finalState: ''),
   ironwood: ShieldedTree(finalState: ironwood),
 );
 
-ZcashScannedNote _note({int height = 20, int value = 50000, String? witness}) =>
-    ZcashScannedNote(
-      height: height,
-      tx: _tx,
-      output: 0,
-      value: value,
-      pool: 'ironwood',
-      nullifier: _nullifier,
-      commitmentPosition: 0,
-      witness: witness,
-      recipient: 'u1test',
-      rseed: '3333333333333333333333333333333333333333333333333333333333333333',
-      rho: '4444444444444444444444444444444444444444444444444444444444444444',
-      noteVersion: 'v3',
-    );
+const _rseed =
+    '3333333333333333333333333333333333333333333333333333333333333333';
 
-ZcashWalletSyncState _restoredWallet() {
+ZcashScannedNote _note({
+  int height = 20,
+  int value = 50000,
+  String? witness,
+  String pool = 'ironwood',
+  String? rseed = _rseed,
+}) => ZcashScannedNote(
+  height: height,
+  tx: _tx,
+  output: 0,
+  value: value,
+  pool: pool,
+  nullifier: _nullifier,
+  commitmentPosition: 0,
+  witness: witness,
+  recipient: pool == 'sapling' ? 'zregtestsapling1test' : 'u1test',
+  rseed: rseed,
+  rho: pool == 'sapling'
+      ? null
+      : '4444444444444444444444444444444444444444444444444444444444444444',
+  noteVersion: pool == 'sapling' ? null : 'v3',
+);
+
+ZcashWalletSyncState _restoredWallet({String pool = 'ironwood'}) {
   final discovered = ZcashScanResult(
     scannedBlocks: 1,
     discoveredNotes: 1,
     totalValue: 50000,
-    notes: [_note(witness: '55' * 40)],
+    notes: [_note(witness: '55' * 40, pool: pool)],
     scannedHeightRange: const CompactBlockScanRange(start: 20, end: 20),
   );
   final sapling = SaplingNoteStore()
@@ -146,7 +160,200 @@ class _FakeSource implements ZcashSpendMaterialSource {
   }
 }
 
+/// A chain whose scans witness the note of [pool] in block 20 with the
+/// height the scan ended on, as two hex digits, and advance a witness they
+/// are given to that height.
+class _ChunkSource implements ZcashSpendMaterialSource {
+  _ChunkSource({this.pool = 'ironwood', this.advances = true, this.rseed});
+
+  final String pool;
+  final bool advances;
+  final String? rseed;
+  final List<(int, int)> ranges = [];
+  final List<int> treeStates = [];
+  final List<ScanInputEnvelope> envelopes = [];
+
+  static const _root =
+      'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
+  static String _witnessAt(int height) =>
+      height.toRadixString(16).padLeft(2, '0');
+
+  @override
+  String get network => 'regtest';
+
+  @override
+  Future<ZcashLightwalletdScanSource> fetchRange(int start, int end) async {
+    ranges.add((start, end));
+    return ZcashLightwalletdScanSource([
+      for (var height = start; height <= end; height++) _block(height),
+    ]);
+  }
+
+  @override
+  Future<TreeState> fetchTreeState(int height) async {
+    treeStates.add(height);
+    return _treeState(height, sapling: 'frontier');
+  }
+
+  ZcashScanResult _result({
+    required int blocks,
+    List<ZcashScannedNote> notes = const [],
+    CompactBlockScanRange? range,
+    ZcashTrackedWitnesses? advanced,
+  }) => ZcashScanResult(
+    scannedBlocks: blocks,
+    discoveredNotes: notes.length,
+    totalValue: notes.fold(0, (sum, note) => sum + note.value),
+    notes: notes,
+    scannedHeightRange: range,
+    saplingAnchor: pool == 'sapling' ? _root : null,
+    ironwoodAnchor: pool == 'ironwood' ? _root : null,
+    advancedWitnesses: advanced,
+  );
+
+  @override
+  Future<ZcashScanResult> scan(ScanInputEnvelope input) async {
+    if (input.blocks.isEmpty) return _result(blocks: 0);
+    envelopes.add(input);
+    final range = input.range!;
+    final tracked =
+        input.trackedWitnesses?.forPoolNamed(pool) ?? const <String, String>{};
+    for (final witness in tracked.values) {
+      // Each piece continues the witness the piece before it ended on.
+      expect(witness, _witnessAt(range.start - 1));
+    }
+    return _result(
+      blocks: input.blocks.length,
+      notes: [
+        if (range.start <= 20 && 20 <= range.end)
+          _note(
+            witness: _witnessAt(range.end),
+            pool: pool,
+            rseed: pool == 'sapling' ? rseed : _rseed,
+          ),
+      ],
+      range: range,
+      advanced: advances
+          ? ZcashTrackedWitnesses.forPool(pool, {
+              for (final id in tracked.keys) id: _witnessAt(range.end),
+            })
+          : null,
+    );
+  }
+}
+
 void main() {
+  test('a long range is scanned in pieces that carry the witnesses', () async {
+    final wallet = _restoredWallet();
+    final source = _ChunkSource();
+    final progress = <(int, int)>[];
+
+    final material = await acquireNativeSpendMaterial(
+      wallet: wallet,
+      request: ZcashSpendMaterialRequest.ironwood(
+        accountFingerprint: wallet.accountFingerprint,
+        notes: wallet.ironwood.notes,
+        anchorHeight: 25,
+      ),
+      source: source,
+      chunkBlocks: 2,
+      onProgress: (scanned, total) => progress.add((scanned, total)),
+    );
+
+    // Three pieces, then the anchor block again for the reorg check.
+    expect(source.ranges, [(20, 21), (22, 23), (24, 25), (25, 25)]);
+    expect(source.treeStates, [19, 21, 23, 25, 25]);
+    expect(progress, [(2, 6), (4, 6), (6, 6)]);
+    expect(source.envelopes.first.trackedWitnesses!.isEmpty, isTrue);
+    expect(source.envelopes[1].trackedWitnesses!.ironwood, {'$_tx:0': '15'});
+    expect(source.envelopes[2].trackedWitnesses!.ironwood, {'$_tx:0': '17'});
+    expect(source.envelopes.every((e) => e.includeOrchardWitnesses), isTrue);
+    // The witness is the one the last piece ended on.
+    expect(material.notes.single.witness, '19');
+    expect(material.scan.scannedBlocks, 6);
+    expect(material.scan.scannedHeightRange!.start, 20);
+    expect(material.scan.scannedHeightRange!.end, 25);
+    expect(material.anchorBlockHash, _hashHex(25));
+  });
+
+  test('a native scan that does not carry witnesses is refused', () async {
+    final wallet = _restoredWallet();
+
+    await expectLater(
+      acquireNativeSpendMaterial(
+        wallet: wallet,
+        request: ZcashSpendMaterialRequest.ironwood(
+          accountFingerprint: wallet.accountFingerprint,
+          notes: wallet.ironwood.notes,
+          anchorHeight: 25,
+        ),
+        source: _ChunkSource(advances: false),
+        chunkBlocks: 2,
+      ),
+      throwsA(
+        isA<ZcashModelException>().having(
+          (e) => e.message,
+          'message',
+          contains('did not advance the witnesses'),
+        ),
+      ),
+    );
+  });
+
+  test('Sapling notes are witnessed against the Sapling tree', () async {
+    final wallet = _restoredWallet(pool: 'sapling');
+    ZcashSpendMaterialRequest request() => ZcashSpendMaterialRequest.forPool(
+      pool: 'sapling',
+      accountFingerprint: wallet.accountFingerprint,
+      notes: wallet.sapling.notes,
+      anchorHeight: 25,
+    );
+    final source = _ChunkSource(pool: 'sapling', rseed: _rseed);
+
+    final material = await acquireNativeSpendMaterial(
+      wallet: wallet,
+      request: request(),
+      source: source,
+      chunkBlocks: 4,
+    );
+
+    expect(source.ranges, [(20, 23), (24, 25), (25, 25)]);
+    expect(source.envelopes.every((e) => e.includeSaplingWitnesses), isTrue);
+    expect(source.envelopes.any((e) => e.includeOrchardWitnesses), isFalse);
+    expect(source.envelopes.first.watchedNullifiers!.sapling, [_nullifier]);
+    expect(source.envelopes.last.trackedWitnesses!.sapling, {'$_tx:0': '17'});
+    expect(material.pool, 'sapling');
+    expect(material.anchor, _ChunkSource._root);
+    expect(material.notes.single.witness, '19');
+
+    // A note from before ZIP 212 has no rseed to rebuild it from.
+    await expectLater(
+      acquireNativeSpendMaterial(
+        wallet: wallet,
+        request: request(),
+        source: _ChunkSource(pool: 'sapling'),
+      ),
+      throwsA(
+        isA<ZcashModelException>().having(
+          (e) => e.message,
+          'message',
+          contains('note reconstruction fields'),
+        ),
+      ),
+    );
+    // A request names one pool.
+    expect(
+      () => ZcashSpendMaterialRequest.forPool(
+        pool: 'ironwood',
+        accountFingerprint: wallet.accountFingerprint,
+        notes: wallet.sapling.notes,
+        anchorHeight: 25,
+      ),
+      throwsA(isA<ZcashModelException>()),
+    );
+  });
+
   ZcashSpendMaterialRequest requestFor(ZcashWalletSyncState wallet) =>
       ZcashSpendMaterialRequest.ironwood(
         accountFingerprint: wallet.accountFingerprint,

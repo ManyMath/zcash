@@ -87,7 +87,26 @@ class ZcashSpendMaterialRequest {
     required String accountFingerprint,
     required Iterable<ZcashScannedNote> notes,
     required int anchorHeight,
+  }) => ZcashSpendMaterialRequest.forPool(
+    pool: 'ironwood',
+    accountFingerprint: accountFingerprint,
+    notes: notes,
+    anchorHeight: anchorHeight,
+  );
+
+  /// A request for notes of [pool]: `sapling`, `orchard` or `ironwood`.
+  factory ZcashSpendMaterialRequest.forPool({
+    required String pool,
+    required String accountFingerprint,
+    required Iterable<ZcashScannedNote> notes,
+    required int anchorHeight,
   }) {
+    if (!shieldedPools.contains(pool)) {
+      throw ZcashModelException(
+        'a spend-material request is for the sapling, orchard or ironwood '
+        'pool',
+      );
+    }
     if (accountFingerprint.isEmpty) {
       throw ZcashModelException(
         'a spend-material request must name the account that discovered its '
@@ -99,19 +118,19 @@ class ZcashSpendMaterialRequest {
     ];
     if (identities.isEmpty) {
       throw ZcashModelException(
-        'an Ironwood spend-material request must contain at least one note',
+        'a $pool spend-material request must contain at least one note',
       );
     }
-    if (identities.any((identity) => identity.pool != 'ironwood')) {
+    if (identities.any((identity) => identity.pool != pool)) {
       throw ZcashModelException(
-        'an Ironwood spend-material request cannot contain a note from '
-        'another pool',
+        'a $pool spend-material request cannot contain a note from another '
+        'pool',
       );
     }
     if (identities.map((identity) => identity.key).toSet().length !=
         identities.length) {
       throw ZcashModelException(
-        'an Ironwood spend-material request contains the same note more than '
+        'a $pool spend-material request contains the same note more than '
         'once',
       );
     }
@@ -126,11 +145,13 @@ class ZcashSpendMaterialRequest {
     }
     return ZcashSpendMaterialRequest._(
       accountFingerprint: accountFingerprint,
-      pool: 'ironwood',
+      pool: pool,
       anchorHeight: anchorHeight,
       noteIdentities: identities,
     );
   }
+
+  static const shieldedPools = {'sapling', 'orchard', 'ironwood'};
 
   final String accountFingerprint;
   final String pool;
@@ -159,9 +180,10 @@ class ZcashSpendMaterial {
     required this.anchorBlockHash,
     required this.scan,
   }) {
-    if (pool != 'ironwood' || scan.ironwoodAnchor == null) {
+    if (!ZcashSpendMaterialRequest.shieldedPools.contains(pool) ||
+        anchorOf(scan, pool) == null) {
       throw ZcashModelException(
-        'Ironwood spend material must carry the Ironwood anchor produced by '
+        'spend material must carry the anchor of its pool, as produced by '
         'its continuous scan',
       );
     }
@@ -187,7 +209,16 @@ class ZcashSpendMaterial {
 
   List<ZcashScannedNote> get notes => List.unmodifiable(scan.notes);
 
-  String get anchor => scan.ironwoodAnchor!;
+  /// The root of the pool's note commitment tree at [anchorHeight].
+  String get anchor => anchorOf(scan, pool)!;
+
+  /// The root [scan] reports for [pool].
+  static String? anchorOf(ZcashScanResult scan, String pool) => switch (pool) {
+    'sapling' => scan.saplingAnchor,
+    'orchard' => scan.orchardAnchor,
+    'ironwood' => scan.ironwoodAnchor,
+    _ => null,
+  };
 
   @override
   String toString() =>

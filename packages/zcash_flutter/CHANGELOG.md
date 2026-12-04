@@ -1,5 +1,17 @@
 ## Unreleased
 
+- A scan takes `tracked_witnesses`, witnesses from the scan of the blocks
+  before it, and returns them advanced over its own blocks in
+  `advanced_witnesses`.
+- `acquireNativeSpendMaterial` reads the blocks from the oldest note to the
+  anchor in pieces (`chunkBlocks`, 1000 by default) and carries the witnesses
+  from one to the next, so that spending an old note no longer holds every
+  block since it in memory. It reports progress, takes notes of the Sapling
+  and Orchard pools as well (`ZcashSpendMaterialRequest.forPool`), and returns
+  the roots of the other shielded trees at the anchor.
+- A Sapling-funded payment that leaves no Sapling change is accepted: the
+  check of the built transaction expected no Sapling outputs, and the builder
+  pads them to two.
 - Build host, Android and iOS native assets with a validated production-wallet
   Cargo feature profile, and expose a runtime capability assertion for apps.
 - Allow `code_assets` 1.2.1 through 2.x so applications can resolve

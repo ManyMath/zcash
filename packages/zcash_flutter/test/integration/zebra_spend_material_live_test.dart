@@ -97,7 +97,14 @@ void main() {
           (jsonDecode(jsonEncode(wallet.toJson())) as Map)
               .cast<String, Object?>(),
         );
+        // More blocks than one piece of the witness scan holds, so that the
+        // witness is carried from one native scan into the next.
+        await zebra.mineBlocks(3);
         final anchorHeight = await zebra.client.getBlockCount();
+        await lightwalletd.waitForSyncHeight(
+          anchorHeight,
+          readBackendHeight: zebra.client.getBlockCount,
+        );
         final request = ZcashSpendMaterialRequest.ironwood(
           accountFingerprint: restored.accountFingerprint,
           notes: restored.ironwood.notes,
@@ -109,11 +116,15 @@ void main() {
           network: ZcashNetwork.regtest,
           bindings: ffi,
         );
+        final pieces = <int>[];
         final material = await acquireNativeSpendMaterial(
           wallet: restored,
           request: request,
           source: source,
+          chunkBlocks: 2,
+          onProgress: (scanned, _) => pieces.add(scanned),
         );
+        expect(pieces, [2, 4]);
 
         final note = material.notes.single;
         final prepared = prepareNativeIronwoodSend(
