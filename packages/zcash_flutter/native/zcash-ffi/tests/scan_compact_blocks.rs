@@ -2548,3 +2548,144 @@ fn scan_reads_a_regtest_chain_under_regtest_parameters() {
         "testnet's schedule reads this note as pre-Canopy: {testnet}"
     );
 }
+
+/// A witness that ends on the last leaf of its note's subtree is completed
+/// from the roots of the subtrees after it, in a scan of no blocks that
+/// starts from the tree at the anchor.
+#[test]
+#[cfg(all(feature = "sapling-spend-build", feature = "ironwood-note-discovery"))]
+fn scan_completes_tracked_witnesses_from_subtree_roots() {
+    use incrementalmerkletree::{
+        frontier::{CommitmentTree, PathFiller},
+        witness::IncrementalWitness,
+        Hashable,
+    };
+    use zcash_primitives::merkle_tree::{
+        read_incremental_witness, write_commitment_tree, write_incremental_witness, HashSer,
+    };
+
+    const DEPTH: u8 = 32;
+
+    /// The last leaf of the first subtree and the tree three leaves later,
+    /// both made of the nodes `node` gives, with the root of that subtree.
+    fn fixture<H: Hashable + HashSer + Clone + PartialEq>(
+        node: impl Fn(u8) -> H,
+    ) -> (String, String, String, H) {
+        let last_of_subtree = CommitmentTree::<H, DEPTH>::from_parts(
+            Some(node(1)),
+            Some(node(2)),
+            (0..15).map(|i| Some(node(10 + i))).collect(),
+        )
+        .unwrap();
+        assert_eq!(last_of_subtree.size(), 1 << 16);
+        let subtree_root = last_of_subtree.root_at_depth(16, PathFiller::empty());
+        let mut parents = vec![Some(node(40))];
+        parents.extend((0..14).map(|_| None));
+        parents.push(Some(subtree_root.clone()));
+        let anchor = CommitmentTree::<H, DEPTH>::from_parts(Some(node(41)), None, parents).unwrap();
+        assert_eq!(anchor.size(), (1 << 16) + 3);
+
+        let witness = IncrementalWitness::from_tree(last_of_subtree).unwrap();
+        let mut witness_bytes = Vec::new();
+        write_incremental_witness(&witness, &mut witness_bytes).unwrap();
+        let mut anchor_bytes = Vec::new();
+        write_commitment_tree(&anchor, &mut anchor_bytes).unwrap();
+        let mut root_bytes = Vec::new();
+        subtree_root.write(&mut root_bytes).unwrap();
+        (
+            hex::encode(witness_bytes),
+            hex::encode(anchor_bytes),
+            hex::encode(root_bytes),
+            anchor.root(),
+        )
+    }
+
+    fn root_of<H: Hashable + HashSer + Clone>(witness_hex: &str) -> H {
+        let bytes = hex::decode(witness_hex).unwrap();
+        let witness: IncrementalWitness<H, DEPTH> = read_incremental_witness(&bytes[..]).unwrap();
+        witness.root()
+    }
+
+    let sapling_node = |i: u8| {
+        let mut bytes = [0u8; 32];
+        bytes[0] = i;
+        Option::<sapling::Node>::from(sapling::Node::from_bytes(bytes)).unwrap()
+    };
+    let orchard_node = |i: u8| {
+        let mut bytes = [0u8; 32];
+        bytes[0] = i;
+        Option::<orchard::tree::MerkleHashOrchard>::from(
+            orchard::tree::MerkleHashOrchard::from_bytes(&bytes),
+        )
+        .unwrap()
+    };
+    let (sapling_witness, sapling_anchor, sapling_root, sapling_tree_root) = fixture(sapling_node);
+    let (orchard_witness, orchard_anchor, orchard_root, orchard_tree_root) = fixture(orchard_node);
+
+    let ufvk = test_ufvk().encode(&TestNetwork).unwrap();
+    let scan = |extra: Value| {
+        let mut payload = serde_json::json!({
+            "include_sapling_witnesses": true,
+            "include_orchard_witnesses": true,
+            "prior_sapling_frontier": sapling_anchor,
+            "prior_ironwood_frontier": orchard_anchor,
+            "tracked_witnesses": {
+                "sapling": [{"id": "a", "witness": sapling_witness}],
+                "ironwood": [{"id": "b", "witness": orchard_witness}],
+            },
+            "blocks": [],
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            payload[key] = value.clone();
+        }
+        scan_json(&ufvk, "test", &payload.to_string())
+    };
+
+    // Without the roots the witnesses are not of the tree at the anchor.
+    let refused = scan(serde_json::json!({}));
+    assert_eq!(refused["category"], "tracked_witness_mismatch", "{refused}");
+
+    let out = scan(serde_json::json!({
+        "subtree_roots": {"sapling": [sapling_root], "ironwood": [orchard_root]},
+    }));
+    assert!(out.get("error").is_none(), "unexpected error: {out}");
+    let completed = &out["advanced_witnesses"];
+    assert_eq!(completed["sapling"][0]["id"], "a");
+    assert_eq!(completed["ironwood"][0]["id"], "b");
+    assert!(
+        root_of::<sapling::Node>(completed["sapling"][0]["witness"].as_str().unwrap())
+            == sapling_tree_root
+    );
+    assert!(
+        root_of::<orchard::tree::MerkleHashOrchard>(
+            completed["ironwood"][0]["witness"].as_str().unwrap()
+        ) == orchard_tree_root
+    );
+    assert_eq!(
+        out["sapling_anchor"],
+        hex::encode(sapling_tree_root.to_bytes())
+    );
+
+    // Roots that are not the tree's, too few of them, and roots given with
+    // blocks or without the witness export.
+    let wrong = scan(serde_json::json!({
+        "subtree_roots": {"sapling": [hex::encode(sapling_node(77).to_bytes())]},
+    }));
+    assert_eq!(wrong["category"], "subtree_root_mismatch", "{wrong}");
+    let none = scan(serde_json::json!({"subtree_roots": {"sapling": []}}));
+    assert_eq!(none["category"], "invalid_subtree_roots", "{none}");
+    let malformed = scan(serde_json::json!({"subtree_roots": {"sapling": ["00"]}}));
+    assert_eq!(
+        malformed["category"], "invalid_subtree_roots",
+        "{malformed}"
+    );
+    let unexported = scan(serde_json::json!({
+        "include_sapling_witnesses": false,
+        "tracked_witnesses": {},
+        "subtree_roots": {"sapling": [sapling_root]},
+    }));
+    assert_eq!(
+        unexported["category"], "invalid_subtree_roots",
+        "{unexported}"
+    );
+}

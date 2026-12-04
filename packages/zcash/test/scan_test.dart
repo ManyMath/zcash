@@ -499,6 +499,27 @@ void _spendObservationTests() {
         throwsArgumentError,
       );
 
+      // The roots of the complete subtrees, for a scan of no blocks.
+      final roots = jsonDecode(
+        ScanInputEnvelope(
+          includeSaplingWitnesses: true,
+          subtreeRoots: ZcashSubtreeRoots.forPool('sapling', ['ab' * 32]),
+          blocks: const [],
+        ).encode(),
+      );
+      expect(roots['subtree_roots'], {
+        'sapling': ['ab' * 32],
+      });
+      expect(envelope(null).containsKey('subtree_roots'), isFalse);
+      expect(
+        () => ZcashSubtreeRoots.forPool('sprout', const []),
+        throwsArgumentError,
+      );
+      expect(
+        () => ZcashSubtreeRoots.forPool('sapling', ['ab']),
+        throwsArgumentError,
+      );
+
       Map<String, Object?> result(Object? advanced) => {
         'scanned_blocks': 1,
         'discovered_notes': 0,

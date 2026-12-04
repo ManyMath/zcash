@@ -527,6 +527,74 @@ fn parse_tracked_witnesses(
     Ok(tracked)
 }
 
+/// The roots of the complete subtrees of 2^16 leaves of a pool's tree, from
+/// the first, as a lightwalletd server reports them. A scan of no blocks
+/// checks them against its prior frontier, and with them completes a tracked
+/// witness that was advanced to the end of its note's subtree only.
+fn parse_subtree_roots(payload: &Value, pool: &str) -> Result<Option<Vec<[u8; 32]>>, ScannerError> {
+    fn invalid(message: &str) -> ScannerError {
+        ScannerError::new("invalid_subtree_roots", message)
+    }
+
+    let value = match payload.get("subtree_roots") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(value) => value,
+    };
+    let pools = value
+        .as_object()
+        .ok_or_else(|| invalid("subtree_roots must be an object keyed by pool"))?;
+    if pools.keys().any(|key| !SPEND_POOLS.contains(&key.as_str())) {
+        return Err(invalid(
+            "subtree_roots keys must be 'sapling', 'orchard', or 'ironwood'",
+        ));
+    }
+    let list = match pools.get(pool) {
+        None | Some(Value::Null) => return Ok(None),
+        Some(list) => list
+            .as_array()
+            .ok_or_else(|| invalid("each subtree_roots pool must be an array"))?,
+    };
+    let mut roots = Vec::with_capacity(list.len());
+    for entry in list {
+        let bytes = entry
+            .as_str()
+            .and_then(|root| hex::decode(root.trim()).ok())
+            .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+            .ok_or_else(|| invalid("each subtree root must be 32 bytes of hex"))?;
+        roots.push(bytes);
+    }
+    Ok(Some(roots))
+}
+
+#[cfg(any(
+    feature = "sapling-spend-build",
+    feature = "orchard-note-discovery",
+    feature = "ironwood-note-discovery"
+))]
+fn completion_error(error: witness_completion::CompletionError, frontier: &str) -> ScannerError {
+    use witness_completion::CompletionError;
+    match error {
+        CompletionError::MissingRoots { have, need } => ScannerError::new(
+            "invalid_subtree_roots",
+            &format!(
+                "the tree of {frontier} has {need} complete subtrees and {have} roots were given"
+            ),
+        ),
+        CompletionError::RootMismatch => ScannerError::new(
+            "subtree_root_mismatch",
+            &format!("the subtree roots do not hash to the root of {frontier}"),
+        ),
+        CompletionError::ShardIncomplete => ScannerError::new(
+            "tracked_witness_mismatch",
+            "a tracked witness was not advanced to the end of its note's subtree",
+        ),
+        CompletionError::NotCompletable => ScannerError::new(
+            "tracked_witness_mismatch",
+            &format!("a tracked witness is not rooted at {frontier}"),
+        ),
+    }
+}
+
 fn advanced_witnesses_json(advanced: Vec<(String, String)>) -> Value {
     Value::Array(
         advanced
@@ -574,6 +642,9 @@ fn scan_compact_blocks_json(
     let tracked_sapling = parse_tracked_witnesses(&payload, "sapling")?;
     let tracked_orchard = parse_tracked_witnesses(&payload, "orchard")?;
     let tracked_ironwood = parse_tracked_witnesses(&payload, "ironwood")?;
+    let roots_sapling = parse_subtree_roots(&payload, "sapling")?;
+    let roots_orchard = parse_subtree_roots(&payload, "orchard")?;
+    let roots_ironwood = parse_subtree_roots(&payload, "ironwood")?;
     if (!include_sapling_witnesses && !tracked_sapling.is_empty())
         || (!include_orchard_witnesses
             && !(tracked_orchard.is_empty() && tracked_ironwood.is_empty()))
@@ -588,6 +659,24 @@ fn scan_compact_blocks_json(
         .get("blocks")
         .and_then(Value::as_array)
         .ok_or_else(|| ScannerError::new("invalid_json", "payload must contain a blocks array"))?;
+    if roots_sapling.is_some() || roots_orchard.is_some() || roots_ironwood.is_some() {
+        // A witness completed from subtree roots cannot be advanced, so the
+        // roots are for the tree the scan starts from, and it ends there.
+        if !blocks.is_empty() {
+            return Err(ScannerError::new(
+                "invalid_subtree_roots",
+                "subtree roots are for a scan of no blocks",
+            ));
+        }
+        if (!include_sapling_witnesses && roots_sapling.is_some())
+            || (!include_orchard_witnesses && (roots_orchard.is_some() || roots_ironwood.is_some()))
+        {
+            return Err(ScannerError::new(
+                "invalid_subtree_roots",
+                "subtree roots of a pool need that pool's witness export",
+            ));
+        }
+    }
 
     let mut watched = parse_watched_nullifiers(&payload)?;
     let mut discovered_nullifiers: [HashMap<[u8; 32], usize>; 3] = Default::default();
@@ -1006,6 +1095,7 @@ fn scan_compact_blocks_json(
             &sapling_cmu_stream,
             &discovered_sapling,
             &tracked_sapling,
+            roots_sapling.as_deref(),
         )?;
         for (idx, witness_hex) in witnesses {
             if let Some(obj) = notes[idx].as_object_mut() {
@@ -1026,13 +1116,14 @@ fn scan_compact_blocks_json(
     ))]
     let (orchard_anchor, ironwood_anchor) = if include_orchard_witnesses {
         let mut anchors = Vec::with_capacity(2);
-        for (pool, frontier_field, stream, discovered, tracked) in [
+        for (pool, frontier_field, stream, discovered, tracked, roots) in [
             (
                 "orchard",
                 "prior_orchard_frontier",
                 &orchard_cmx_stream,
                 &discovered_orchard,
                 &tracked_orchard,
+                &roots_orchard,
             ),
             (
                 "ironwood",
@@ -1040,11 +1131,18 @@ fn scan_compact_blocks_json(
                 &ironwood_cmx_stream,
                 &discovered_ironwood,
                 &tracked_ironwood,
+                &roots_ironwood,
             ),
         ] {
             let prior = payload.get(frontier_field).and_then(Value::as_str);
-            let (witnesses, advanced, anchor) =
-                build_orchard_family_witnesses(prior, frontier_field, stream, discovered, tracked)?;
+            let (witnesses, advanced, anchor) = build_orchard_family_witnesses(
+                prior,
+                frontier_field,
+                stream,
+                discovered,
+                tracked,
+                roots.as_deref(),
+            )?;
             for (idx, witness_hex) in witnesses {
                 if let Some(obj) = notes[idx].as_object_mut() {
                     obj.insert("witness".to_string(), json!(witness_hex));
@@ -1110,6 +1208,7 @@ fn build_orchard_family_witnesses(
     cmx_stream: &[[u8; 32]],
     discovered: &[([u8; 32], usize)],
     carried: &[(String, String)],
+    subtree_roots: Option<&[[u8; 32]]>,
 ) -> Result<WitnessExport, ScannerError> {
     use incrementalmerkletree::witness::IncrementalWitness;
     use orchard::tree::MerkleHashOrchard;
@@ -1146,25 +1245,51 @@ fn build_orchard_family_witnesses(
             .map_err(|_| witness_err())?,
     };
 
+    let shards = subtree_roots
+        .map(|roots| {
+            let roots = roots
+                .iter()
+                .map(|root| Option::<MerkleHashOrchard>::from(MerkleHashOrchard::from_bytes(root)))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| {
+                    ScannerError::new(
+                        "invalid_subtree_roots",
+                        "a subtree root is not a note commitment tree node",
+                    )
+                })?;
+            witness_completion::Shards::at_anchor(&tree, &roots, witness_completion::SHARD_HEIGHT)
+                .map_err(|error| completion_error(error, frontier_field))
+        })
+        .transpose()?;
+
     // A witness from an earlier scan continues here only if that scan ended
-    // on the tree this one starts from.
+    // on the tree this one starts from, or on the end of its note's subtree
+    // when the roots of the subtrees after it are given.
     let mut advancing: Vec<IncrementalWitness<MerkleHashOrchard, DEPTH>> =
         Vec::with_capacity(carried.len());
     for (_, witness_hex) in carried {
-        let witness: IncrementalWitness<MerkleHashOrchard, DEPTH> = hex::decode(witness_hex.trim())
-            .ok()
-            .and_then(|bytes| read_incremental_witness(&bytes[..]).ok())
-            .ok_or_else(|| {
-                ScannerError::new(
-                    "invalid_tracked_witnesses",
-                    "a tracked witness is not a valid note commitment witness",
-                )
-            })?;
+        let mut witness: IncrementalWitness<MerkleHashOrchard, DEPTH> =
+            hex::decode(witness_hex.trim())
+                .ok()
+                .and_then(|bytes| read_incremental_witness(&bytes[..]).ok())
+                .ok_or_else(|| {
+                    ScannerError::new(
+                        "invalid_tracked_witnesses",
+                        "a tracked witness is not a valid note commitment witness",
+                    )
+                })?;
         if witness.root() != tree.root() {
-            return Err(ScannerError::new(
-                "tracked_witness_mismatch",
-                &format!("a tracked witness is not rooted at {frontier_field}"),
-            ));
+            witness = match &shards {
+                Some(shards) => shards
+                    .complete(&witness)
+                    .map_err(|error| completion_error(error, frontier_field))?,
+                None => {
+                    return Err(ScannerError::new(
+                        "tracked_witness_mismatch",
+                        &format!("a tracked witness is not rooted at {frontier_field}"),
+                    ))
+                }
+            };
         }
         advancing.push(witness);
     }
@@ -1215,6 +1340,7 @@ fn build_sapling_witnesses(
     cmu_stream: &[[u8; 32]],
     discovered: &[([u8; 32], usize)],
     carried: &[(String, String)],
+    subtree_roots: Option<&[[u8; 32]]>,
 ) -> Result<WitnessExport, ScannerError> {
     use sapling::{IncrementalWitness, Node};
     use zcash_primitives::merkle_tree::{read_incremental_witness, write_incremental_witness};
@@ -1226,11 +1352,29 @@ fn build_sapling_witnesses(
         )
     }
 
+    let shards = subtree_roots
+        .map(|roots| {
+            let roots = roots
+                .iter()
+                .map(|root| Option::<Node>::from(Node::from_bytes(*root)))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| {
+                    ScannerError::new(
+                        "invalid_subtree_roots",
+                        "a subtree root is not a Sapling note commitment tree node",
+                    )
+                })?;
+            witness_completion::Shards::at_anchor(&tree, &roots, witness_completion::SHARD_HEIGHT)
+                .map_err(|error| completion_error(error, "prior_sapling_frontier"))
+        })
+        .transpose()?;
+
     // A witness from an earlier scan continues here only if that scan ended
-    // on the tree this one starts from.
+    // on the tree this one starts from, or on the end of its note's subtree
+    // when the roots of the subtrees after it are given.
     let mut advancing: Vec<IncrementalWitness> = Vec::with_capacity(carried.len());
     for (_, witness_hex) in carried {
-        let witness: IncrementalWitness = hex::decode(witness_hex.trim())
+        let mut witness: IncrementalWitness = hex::decode(witness_hex.trim())
             .ok()
             .and_then(|bytes| read_incremental_witness(&bytes[..]).ok())
             .ok_or_else(|| {
@@ -1240,10 +1384,17 @@ fn build_sapling_witnesses(
                 )
             })?;
         if witness.root() != tree.root() {
-            return Err(ScannerError::new(
-                "tracked_witness_mismatch",
-                "a tracked witness is not rooted at prior_sapling_frontier",
-            ));
+            witness = match &shards {
+                Some(shards) => shards
+                    .complete(&witness)
+                    .map_err(|error| completion_error(error, "prior_sapling_frontier"))?,
+                None => {
+                    return Err(ScannerError::new(
+                        "tracked_witness_mismatch",
+                        "a tracked witness is not rooted at prior_sapling_frontier",
+                    ))
+                }
+            };
         }
         advancing.push(witness);
     }
@@ -3582,6 +3733,13 @@ mod ironwood_build;
 
 #[cfg(feature = "sapling-spend-build")]
 mod sapling_build;
+
+#[cfg(any(
+    feature = "sapling-spend-build",
+    feature = "orchard-note-discovery",
+    feature = "ironwood-note-discovery"
+))]
+mod witness_completion;
 
 fn read_full_transaction(bytes: &[u8]) -> Result<Transaction, ()> {
     let mut cursor = std::io::Cursor::new(bytes);

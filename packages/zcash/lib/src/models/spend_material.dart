@@ -1,6 +1,18 @@
 import 'scan.dart';
 import 'spend.dart';
 
+/// The root of a complete subtree of 2^16 leaves of a note commitment tree,
+/// and the height of the block whose commitments completed it.
+class ZcashSubtreeRoot {
+  const ZcashSubtreeRoot({
+    required this.rootHex,
+    required this.completingHeight,
+  });
+
+  final String rootHex;
+  final int completingHeight;
+}
+
 /// The durable identity of a note whose spend data is acquired on demand.
 ///
 /// This deliberately excludes the witness, recipient, rseed, and rho. Those

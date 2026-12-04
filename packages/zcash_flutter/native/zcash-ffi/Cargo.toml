@@ -72,6 +72,7 @@ transparent-tx-build = [
 
 sapling-spend-build = [
     "dep:sapling",
+    "dep:incrementalmerkletree",
     "dep:rand",
     "dep:rand_chacha",
     "dep:rand_core",

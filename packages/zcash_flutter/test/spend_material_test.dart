@@ -165,6 +165,49 @@ class _FakeSource implements ZcashSpendMaterialSource {
 /// A chain whose scans witness the note of [pool] in block 20 with the
 /// height the scan ended on, as two hex digits, and advance a witness they
 /// are given to that height.
+/// A [_ChunkSource] of Sapling notes whose server reports one complete
+/// subtree, and whose scan of no blocks completes the witnesses it is given
+/// with the subtree roots.
+class _SubtreeSource extends _ChunkSource implements ZcashSubtreeRootSource {
+  _SubtreeSource({
+    required this.completedAt,
+    this.fails = false,
+    this.completes = true,
+  }) : super(pool: 'sapling', rseed: _rseed);
+
+  static const subtreeRoot =
+      'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd';
+  static const completed = 'c0';
+
+  final int completedAt;
+  final bool fails;
+  final bool completes;
+  final List<ScanInputEnvelope> boundaries = [];
+
+  @override
+  Future<List<ZcashSubtreeRoot>> fetchSubtreeRoots(String pool) async {
+    if (fails) throw Exception('unimplemented');
+    return [
+      ZcashSubtreeRoot(rootHex: subtreeRoot, completingHeight: completedAt),
+    ];
+  }
+
+  @override
+  Future<ZcashScanResult> scan(ScanInputEnvelope input) async {
+    if (input.blocks.isNotEmpty) return super.scan(input);
+    boundaries.add(input);
+    final tracked = input.trackedWitnesses?.sapling ?? const <String, String>{};
+    return _result(
+      blocks: 0,
+      advanced: input.subtreeRoots == null || !completes
+          ? null
+          : ZcashTrackedWitnesses(
+              sapling: {for (final id in tracked.keys) id: completed},
+            ),
+    );
+  }
+}
+
 class _ChunkSource implements ZcashSpendMaterialSource {
   _ChunkSource({
     this.pool = 'ironwood',
@@ -374,6 +417,87 @@ void main() {
         anchorHeight: 25,
       ),
       throwsA(isA<ZcashModelException>()),
+    );
+  });
+
+  test('an old note is witnessed to the end of its subtree and completed '
+      'from the roots of the later ones', () async {
+    final wallet = _restoredWallet(pool: 'sapling');
+    ZcashSpendMaterialRequest request() => ZcashSpendMaterialRequest.forPool(
+      pool: 'sapling',
+      accountFingerprint: wallet.accountFingerprint,
+      notes: wallet.sapling.notes,
+      anchorHeight: 40,
+    );
+
+    // The note's subtree was completed by block 22, far below the anchor.
+    final source = _SubtreeSource(completedAt: 22);
+    final progress = <(int, int)>[];
+    final material = await acquireNativeSpendMaterial(
+      wallet: wallet,
+      request: request(),
+      source: source,
+      chunkBlocks: 2,
+      onProgress: (done, total) => progress.add((done, total)),
+    );
+    // The blocks of the subtree, then the anchor block, and that once more
+    // to see that it did not change.
+    expect(source.ranges, [(20, 21), (22, 22), (40, 40), (40, 40)]);
+    expect(progress, [(2, 3), (3, 3)]);
+    final boundary = source.boundaries.single;
+    expect(boundary.subtreeRoots!.toJson(), {
+      'sapling': [_SubtreeSource.subtreeRoot],
+    });
+    expect(boundary.trackedWitnesses!.sapling, {'$_tx:0': '16'});
+    expect(boundary.priorSaplingFrontier, 'frontier');
+    expect(material.notes.single.witness, _SubtreeSource.completed);
+    expect(material.anchor, _ChunkSource._root);
+    expect(material.anchorHeight, 40);
+
+    // An anchor less than a piece beyond the subtree: every block is read,
+    // and nothing is completed.
+    final near = _SubtreeSource(completedAt: 38);
+    final linear = await acquireNativeSpendMaterial(
+      wallet: wallet,
+      request: request(),
+      source: near,
+      chunkBlocks: 10,
+    );
+    expect(near.ranges, [(20, 29), (30, 39), (40, 40), (40, 40)]);
+    expect(near.boundaries.single.subtreeRoots, isNull);
+    expect(linear.notes.single.witness, '28');
+
+    // So it is when the subtree is not complete at the anchor, and when the
+    // server has no subtree roots.
+    for (final other in [
+      _SubtreeSource(completedAt: 41),
+      _SubtreeSource(completedAt: 22, fails: true),
+    ]) {
+      await acquireNativeSpendMaterial(
+        wallet: wallet,
+        request: request(),
+        source: other,
+        chunkBlocks: 10,
+      );
+      expect(other.ranges.first, (20, 29));
+      expect(other.boundaries.single.subtreeRoots, isNull);
+    }
+
+    // A scan that does not return the completed witness is refused.
+    await expectLater(
+      acquireNativeSpendMaterial(
+        wallet: wallet,
+        request: request(),
+        source: _SubtreeSource(completedAt: 22, completes: false),
+        chunkBlocks: 2,
+      ),
+      throwsA(
+        isA<ZcashModelException>().having(
+          (e) => e.message,
+          'message',
+          contains('did not complete the witnesses'),
+        ),
+      ),
     );
   });
 

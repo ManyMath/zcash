@@ -48,6 +48,7 @@ class ScanInputEnvelope {
     this.priorIronwoodFrontier,
     this.watchedNullifiers,
     this.trackedWitnesses,
+    this.subtreeRoots,
     required Iterable<CompactBlockScanInput> blocks,
   }) : blocks = List<CompactBlockScanInput>.unmodifiable(blocks);
 
@@ -74,6 +75,10 @@ class ScanInputEnvelope {
   /// pool's witness export.
   final ZcashTrackedWitnesses? trackedWitnesses;
 
+  /// The roots of the complete subtrees of the trees the scan starts from,
+  /// for a scan of no blocks. See [ZcashSubtreeRoots].
+  final ZcashSubtreeRoots? subtreeRoots;
+
   final List<CompactBlockScanInput> blocks;
 
   Map<String, Object?> toJson() => {
@@ -89,10 +94,40 @@ class ScanInputEnvelope {
       'watched_nullifiers': watchedNullifiers!.toJson(),
     if (trackedWitnesses != null && !trackedWitnesses!.isEmpty)
       'tracked_witnesses': trackedWitnesses!.toJson(),
+    if (subtreeRoots != null) 'subtree_roots': subtreeRoots!.toJson(),
     'blocks': blocks.map((block) => block.toJson()).toList(growable: false),
   };
 
   String encode() => jsonEncode(toJson());
+}
+
+/// The roots of the complete subtrees of 2^16 leaves of a pool's note
+/// commitment tree, from the first, as a lightwalletd server reports them.
+///
+/// A scan of no blocks that starts from the tree at an anchor checks them
+/// against that tree. With them it completes a tracked witness that was
+/// advanced only to the end of its note's subtree, so the blocks after that
+/// subtree need not be read. Roots of subtrees that the tree does not hold
+/// complete are ignored. A completed witness cannot be advanced again.
+class ZcashSubtreeRoots {
+  ZcashSubtreeRoots.forPool(this.pool, Iterable<String> roots)
+    : roots = List.unmodifiable(roots) {
+    if (pool != 'sapling' && pool != 'orchard' && pool != 'ironwood') {
+      throw ArgumentError.value(
+        pool,
+        'pool',
+        'must be "sapling", "orchard", or "ironwood"',
+      );
+    }
+    if (this.roots.any((root) => root.length != 64 || !_isHex(root))) {
+      throw ArgumentError.value(roots, 'roots', 'must be 32 bytes of hex each');
+    }
+  }
+
+  final String pool;
+  final List<String> roots;
+
+  Map<String, Object?> toJson() => {pool: roots};
 }
 
 /// Note commitment witnesses by pool, each under an id of the caller's

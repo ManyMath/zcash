@@ -127,4 +127,79 @@ void main() {
     timeout: const Timeout(Duration(minutes: 20)),
     skip: enabled ? false : 'set MAINNET_LIGHTWALLETD to run',
   );
+
+  test(
+    'the subtree roots the server reports hash to the trees at an anchor',
+    () async {
+      final seedHex = List.generate(
+        32,
+        (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
+      final source = NativeLightwalletdSpendMaterialSource(
+        client: client!,
+        ufvk: deriveNativeAccountMetadata(
+          seedHex: seedHex,
+          network: ZcashNetwork.mainnet,
+        ).ufvk,
+        network: ZcashNetwork.mainnet,
+      );
+      final anchorHeight = await client!.getTipHeight() - 100;
+      final state = await source.fetchTreeState(anchorHeight);
+      final frontiers = {
+        'sapling': state.sapling?.finalState,
+        'orchard': state.orchard?.finalState,
+        'ironwood': state.ironwood?.finalState,
+      };
+      for (final pool in ['sapling', 'orchard', 'ironwood']) {
+        final frontier = frontiers[pool];
+        if (frontier == null || frontier.isEmpty) continue;
+        final roots = [
+          for (final root in await source.fetchSubtreeRoots(pool))
+            if (root.completingHeight <= anchorHeight) root.rootHex,
+        ];
+        if (pool != 'ironwood') {
+          expect(roots, isNotEmpty, reason: '$pool has complete subtrees');
+        }
+        // The scan refuses roots that do not hash to the frontier's root.
+        final scan = await source.scan(
+          ScanInputEnvelope(
+            network: source.network,
+            includeSaplingWitnesses: pool == 'sapling',
+            includeOrchardWitnesses: pool != 'sapling',
+            priorSaplingFrontier: pool == 'sapling' ? frontier : null,
+            priorOrchardFrontier: pool == 'orchard' ? frontier : null,
+            priorIronwoodFrontier: pool == 'ironwood' ? frontier : null,
+            subtreeRoots: ZcashSubtreeRoots.forPool(pool, roots),
+            blocks: const [],
+          ),
+        );
+        expect(ZcashSpendMaterial.anchorOf(scan, pool), isNotNull);
+        // A root out of place is refused.
+        if (roots.length > 1) {
+          await expectLater(
+            source.scan(
+              ScanInputEnvelope(
+                network: source.network,
+                includeSaplingWitnesses: pool == 'sapling',
+                includeOrchardWitnesses: pool != 'sapling',
+                priorSaplingFrontier: pool == 'sapling' ? frontier : null,
+                priorOrchardFrontier: pool == 'orchard' ? frontier : null,
+                priorIronwoodFrontier: pool == 'ironwood' ? frontier : null,
+                subtreeRoots: ZcashSubtreeRoots.forPool(pool, [
+                  roots[1],
+                  roots[0],
+                  ...roots.skip(2),
+                ]),
+                blocks: const [],
+              ),
+            ),
+            throwsA(anything),
+          );
+        }
+        // ignore: avoid_print
+        print('$pool: ${roots.length} complete subtrees at $anchorHeight');
+      }
+    },
+    skip: enabled ? false : 'set MAINNET_LIGHTWALLETD to run',
+  );
 }

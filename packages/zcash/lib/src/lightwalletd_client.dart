@@ -5,6 +5,7 @@ import 'package:grpc/grpc.dart';
 
 import 'grpc/service.pbgrpc.dart' hide Duration;
 import 'grpc/compact_formats.pb.dart';
+import 'models/spend_material.dart' show ZcashSubtreeRoot;
 
 export 'grpc/compact_formats.pb.dart';
 export 'grpc/compact_formats.pbenum.dart';
@@ -210,6 +211,33 @@ class LightwalletdClient {
 
   Stream<SubtreeRoot> getSubtreeRoots(GetSubtreeRootsArg arg) =>
       _stub.getSubtreeRoots(arg);
+
+  /// Every complete subtree of the note commitment tree of [pool]
+  /// (`sapling`, `orchard` or `ironwood`), from the first.
+  Future<List<ZcashSubtreeRoot>> getCompleteSubtreeRoots(String pool) async {
+    final protocol = switch (pool) {
+      'sapling' => ShieldedProtocol.sapling,
+      'orchard' => ShieldedProtocol.orchard,
+      'ironwood' => ShieldedProtocol.ironwood,
+      _ => throw ArgumentError.value(
+        pool,
+        'pool',
+        'must be "sapling", "orchard", or "ironwood"',
+      ),
+    };
+    return [
+      await for (final root in getSubtreeRoots(
+        GetSubtreeRootsArg(startIndex: 0, shieldedProtocol: protocol),
+      ))
+        ZcashSubtreeRoot(
+          rootHex: [
+            for (final byte in root.rootHash)
+              byte.toRadixString(16).padLeft(2, '0'),
+          ].join(),
+          completingHeight: root.completingBlockHeight.toInt(),
+        ),
+    ];
+  }
 
   Future<void> close() async => _channel?.shutdown();
 }

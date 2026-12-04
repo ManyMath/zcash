@@ -12,6 +12,11 @@
 - A Sapling-funded payment that leaves no Sapling change is accepted: the
   check of the built transaction expected no Sapling outputs, and the builder
   pads them to two.
+- `acquireNativeSpendMaterial` reads the blocks of an old note only to the
+  end of the note's own subtree of 2^16 leaves when the source reports
+  subtree roots (`ZcashSubtreeRootSource`, which the lightwalletd source
+  is). A scan of no blocks takes `subtree_roots`, checks them against the
+  tree it starts from, and completes the tracked witnesses with them.
 - A Sapling note from before ZIP 212 can be moved to Ironwood. Such a note
   has no rseed: the scan exports its commitment randomness as `rcm`, and the
   Ironwood builder rebuilds the note from it.

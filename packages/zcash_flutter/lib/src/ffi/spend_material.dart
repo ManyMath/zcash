@@ -19,9 +19,19 @@ abstract interface class ZcashSpendMaterialSource {
   Future<ZcashScanResult> scan(ScanInputEnvelope input);
 }
 
+/// A source whose server reports the roots of the complete subtrees of a
+/// note commitment tree.
+///
+/// With them [acquireNativeSpendMaterial] reads the blocks of an old note's
+/// own subtree only, and not every block since the note.
+abstract interface class ZcashSubtreeRootSource {
+  /// Every complete subtree of the tree of [pool], from the first.
+  Future<List<ZcashSubtreeRoot>> fetchSubtreeRoots(String pool);
+}
+
 /// A lightwalletd-backed source whose scan is performed by zcash_ffi.
 class NativeLightwalletdSpendMaterialSource
-    implements ZcashSpendMaterialSource {
+    implements ZcashSpendMaterialSource, ZcashSubtreeRootSource {
   NativeLightwalletdSpendMaterialSource({
     required this.client,
     required this.ufvk,
@@ -49,6 +59,10 @@ class NativeLightwalletdSpendMaterialSource
       treeStateFromLightwalletd(await client.getTreeStateAtHeight(height));
 
   @override
+  Future<List<ZcashSubtreeRoot>> fetchSubtreeRoots(String pool) =>
+      client.getCompleteSubtreeRoots(pool);
+
+  @override
   Future<ZcashScanResult> scan(ScanInputEnvelope input) async {
     final ffi = _bindings ?? ZcashFfiBindings.instance;
     const context = 'scan_compact_blocks/spend_material';
@@ -68,13 +82,24 @@ class NativeLightwalletdSpendMaterialSource
 /// How many blocks [acquireNativeSpendMaterial] downloads and scans at once.
 const defaultSpendMaterialChunkBlocks = 1000;
 
+/// The leaves of a subtree a server reports a root for, as a power of two.
+const _subtreeHeight = 16;
+
 /// Reacquires witnesses and note reconstruction fields for one build that
 /// spends notes of the request's pool.
 ///
-/// The range from the oldest note to the anchor is read [chunkBlocks] at a
-/// time, with the witnesses of each piece carried into the next, so that its
-/// length is not bounded by memory. [onProgress] is told how many of its
-/// blocks have been scanned.
+/// The blocks from a note to the anchor are read [chunkBlocks] at a time,
+/// with the witnesses of each piece carried into the next, so that their
+/// number is not bounded by memory. [onProgress] is told how many of the
+/// blocks to read have been scanned.
+///
+/// When the [source] is a [ZcashSubtreeRootSource], the blocks of a note are
+/// read only to the end of the note's own subtree of 2^16 leaves, if the
+/// anchor is more than a piece beyond it. The rest of the witness is made of
+/// the roots of the later subtrees, which are accepted only if they hash,
+/// with the tree state at the anchor, to the root of that tree. The blocks
+/// between one note's subtree and the next note are then not read, so a spend
+/// of a selected note in them is seen only by the wallet's own sync.
 ///
 /// The material's scan also carries the roots of the other shielded trees at
 /// the anchor, as the node's tree state gives them: a transaction that spends
@@ -94,6 +119,7 @@ Future<ZcashSpendMaterial> acquireNativeSpendMaterial({
     throw ArgumentError.value(chunkBlocks, 'chunkBlocks', 'must be positive');
   }
   final pool = request.pool;
+  final anchorHeight = request.anchorHeight;
   _requireWalletSelection(wallet, request);
 
   final start = request.earliestNoteHeight;
@@ -110,14 +136,22 @@ Future<ZcashSpendMaterial> acquireNativeSpendMaterial({
     pool,
     request.noteIdentities.map((identity) => identity.nullifier),
   );
-  final total = request.anchorHeight - start + 1;
 
-  var cursor = ZcashLightwalletdSyncCursor.fromTreeState(
-    await source.fetchTreeState(start - 1),
+  final subtrees = await _subtreesBelow(source, pool, anchorHeight);
+  final ranges = _rangesToScan(
+    request.noteIdentities,
+    subtrees,
+    anchorHeight: anchorHeight,
+    chunkBlocks: chunkBlocks,
   );
-  // The witnesses of the selected notes found so far, by note key, rooted at
-  // the end of the last piece.
-  var witnesses = <String, String>{};
+  final total = ranges.fold(
+    0,
+    (sum, range) => sum + range.end - range.start + 1,
+  );
+
+  // The witnesses of the selected notes, by note key, each rooted at the end
+  // of the range its note was found in.
+  final witnesses = <String, String>{};
   final found = <String, ZcashScannedNote>{};
   final spends = <ZcashObservedSpend>[];
   final diagnostics = <ZcashScanBlockDiagnostic>[];
@@ -125,63 +159,111 @@ Future<ZcashSpendMaterial> acquireNativeSpendMaterial({
   late ZcashLightwalletdScanSource served;
   late TreeState anchorState;
   late ZcashScanResult scanned;
-  for (var from = start; from <= request.anchorHeight; from += chunkBlocks) {
-    final to = from + chunkBlocks - 1 < request.anchorHeight
-        ? from + chunkBlocks - 1
-        : request.anchorHeight;
-    served = await source.fetchRange(from, to);
-    final envelope = cursor.scanInputFor(
-      served,
-      network: source.network,
-      includeSaplingWitnesses: pool == 'sapling',
-      includeOrchardWitnesses: pool != 'sapling',
-      watchedNullifiers: watched,
-      trackedWitnesses: ZcashTrackedWitnesses.forPool(pool, witnesses),
+  for (final range in ranges) {
+    var cursor = ZcashLightwalletdSyncCursor.fromTreeState(
+      await source.fetchTreeState(range.start - 1),
     );
-    anchorState = await source.fetchTreeState(to);
-    cursor = cursor.advance(scanned: served, treeState: anchorState);
-    scanned = await source.scan(envelope);
+    // The witnesses found in this range so far, rooted at the end of its
+    // last piece.
+    var carried = <String, String>{};
+    for (var from = range.start; from <= range.end; from += chunkBlocks) {
+      final to = from + chunkBlocks - 1 < range.end
+          ? from + chunkBlocks - 1
+          : range.end;
+      served = await source.fetchRange(from, to);
+      final envelope = cursor.scanInputFor(
+        served,
+        network: source.network,
+        includeSaplingWitnesses: pool == 'sapling',
+        includeOrchardWitnesses: pool != 'sapling',
+        watchedNullifiers: watched,
+        trackedWitnesses: ZcashTrackedWitnesses.forPool(pool, carried),
+      );
+      anchorState = await source.fetchTreeState(to);
+      cursor = cursor.advance(scanned: served, treeState: anchorState);
+      scanned = await source.scan(envelope);
 
-    final range = scanned.scannedHeightRange;
-    if (range == null ||
-        range.start != from ||
-        range.end != to ||
-        scanned.scannedBlocks != served.blocks.length ||
-        ZcashSpendMaterial.anchorOf(scanned, pool) == null) {
-      throw ZcashModelException(
-        'native spend-material acquisition must report the exact continuous '
-        'range from the earliest selected note through the requested $pool '
-        'anchor, and the resulting $pool root',
-      );
-    }
-    final advanced =
-        scanned.advancedWitnesses?.forPoolNamed(pool) ??
-        const <String, String>{};
-    if (advanced.length != witnesses.length ||
-        witnesses.keys.any((key) => !advanced.containsKey(key))) {
-      throw ZcashModelException(
-        'the native scan did not advance the witnesses it was given, so the '
-        'witnesses of the earlier blocks cannot be carried to the anchor',
-      );
-    }
-    witnesses = {...advanced};
-    for (final note in scanned.notes) {
-      final key = '${note.tx}:${note.output}';
-      if (note.pool != pool || !wanted.containsKey(key)) continue;
-      final witness = note.witness;
-      if (found.containsKey(key) || witness == null) {
+      final reported = scanned.scannedHeightRange;
+      if (reported == null ||
+          reported.start != from ||
+          reported.end != to ||
+          scanned.scannedBlocks != served.blocks.length ||
+          ZcashSpendMaterial.anchorOf(scanned, pool) == null) {
         throw ZcashModelException(
-          'the reacquired $pool note is missing its witness or was found '
-          'twice in the continuous range',
+          'native spend-material acquisition must report the exact continuous '
+          'range from the earliest selected note through the requested $pool '
+          'anchor, and the resulting $pool root',
         );
       }
-      found[key] = note;
-      witnesses[key] = witness;
+      final advanced =
+          scanned.advancedWitnesses?.forPoolNamed(pool) ??
+          const <String, String>{};
+      if (advanced.length != carried.length ||
+          carried.keys.any((key) => !advanced.containsKey(key))) {
+        throw ZcashModelException(
+          'the native scan did not advance the witnesses it was given, so the '
+          'witnesses of the earlier blocks cannot be carried to the anchor',
+        );
+      }
+      carried = {...advanced};
+      for (final note in scanned.notes) {
+        final key = '${note.tx}:${note.output}';
+        if (note.pool != pool || !wanted.containsKey(key)) continue;
+        final witness = note.witness;
+        if (found.containsKey(key) || witness == null) {
+          throw ZcashModelException(
+            'the reacquired $pool note is missing its witness or was found '
+            'twice in the continuous range',
+          );
+        }
+        found[key] = note;
+        carried[key] = witness;
+      }
+      spends.addAll(scanned.spends);
+      diagnostics.addAll(scanned.diagnostics);
+      scannedBlocks += scanned.scannedBlocks;
+      onProgress?.call(scannedBlocks, total);
     }
-    spends.addAll(scanned.spends);
-    diagnostics.addAll(scanned.diagnostics);
-    scannedBlocks += scanned.scannedBlocks;
-    onProgress?.call(to - start + 1, total);
+    witnesses.addAll(carried);
+  }
+
+  // The scan stopped short of the anchor when the last note's witness is to
+  // be completed from subtree roots.
+  final reachedAnchor = ranges.last.end == anchorHeight;
+  if (!reachedAnchor) {
+    served = await source.fetchRange(anchorHeight, anchorHeight);
+    anchorState = await source.fetchTreeState(anchorHeight);
+    if (served.blocks.length != 1 || anchorState.height != anchorHeight) {
+      throw ZcashModelException(
+        'the server did not return the anchor block and its tree state',
+      );
+    }
+  }
+  final completing = ranges.any((range) => range.end != anchorHeight);
+  final boundary = await _requireExactAnchor(
+    source: source,
+    pool: pool,
+    scannedRoot: reachedAnchor
+        ? ZcashSpendMaterial.anchorOf(scanned, pool)
+        : null,
+    anchorState: anchorState,
+    witnesses: completing ? witnesses : null,
+    subtrees: completing ? subtrees : null,
+  );
+  if (completing) {
+    final completed =
+        boundary.advancedWitnesses?.forPoolNamed(pool) ??
+        const <String, String>{};
+    if (completed.length != witnesses.length ||
+        witnesses.keys.any((key) => !completed.containsKey(key))) {
+      throw ZcashModelException(
+        'the native scan did not complete the witnesses it was given from '
+        'the subtree roots',
+      );
+    }
+    witnesses
+      ..clear()
+      ..addAll(completed);
   }
 
   final whole = ZcashScanResult(
@@ -190,27 +272,19 @@ Future<ZcashSpendMaterial> acquireNativeSpendMaterial({
     totalValue: found.values.fold(0, (sum, note) => sum + note.value),
     notes: [
       for (final entry in found.entries)
-        _withWitness(entry.value, witnesses[entry.key]!),
+        if (witnesses[entry.key] case final witness?)
+          _withWitness(entry.value, witness),
     ],
     spends: spends,
-    scannedHeightRange: CompactBlockScanRange(
-      start: start,
-      end: request.anchorHeight,
-    ),
+    scannedHeightRange: CompactBlockScanRange(start: start, end: anchorHeight),
     orderedBlocks: scannedBlocks,
     diagnostics: diagnostics,
     orchardActions: scanned.orchardActions,
-    saplingAnchor: scanned.saplingAnchor,
-    orchardAnchor: scanned.orchardAnchor,
-    ironwoodAnchor: scanned.ironwoodAnchor,
+    saplingAnchor: boundary.saplingAnchor,
+    orchardAnchor: boundary.orchardAnchor,
+    ironwoodAnchor: boundary.ironwoodAnchor,
   );
 
-  final boundary = await _requireExactAnchor(
-    source: source,
-    pool: pool,
-    scanned: whole,
-    anchorState: anchorState,
-  );
   final selected = _requireExactSelectedNotes(whole, request);
   _requireStillUnspent(whole, request);
 
@@ -230,17 +304,84 @@ Future<ZcashSpendMaterial> acquireNativeSpendMaterial({
     orderedBlocks: whole.orderedBlocks,
     diagnostics: whole.diagnostics,
     orchardActions: whole.orchardActions,
-    saplingAnchor: whole.saplingAnchor ?? boundary.saplingAnchor,
-    orchardAnchor: whole.orchardAnchor ?? boundary.orchardAnchor,
-    ironwoodAnchor: whole.ironwoodAnchor ?? boundary.ironwoodAnchor,
+    saplingAnchor: whole.saplingAnchor,
+    orchardAnchor: whole.orchardAnchor,
+    ironwoodAnchor: whole.ironwoodAnchor,
   );
   return ZcashSpendMaterial.verified(
     accountFingerprint: request.accountFingerprint,
     pool: pool,
-    anchorHeight: request.anchorHeight,
+    anchorHeight: anchorHeight,
     anchorBlockHash: served.lastBlockHash!,
     scan: buildScan,
   );
+}
+
+/// The subtrees of the pool's tree that were complete at [anchorHeight], or
+/// none when the source reports none.
+Future<List<ZcashSubtreeRoot>> _subtreesBelow(
+  ZcashSpendMaterialSource source,
+  String pool,
+  int anchorHeight,
+) async {
+  if (source is! ZcashSubtreeRootSource) return const [];
+  final List<ZcashSubtreeRoot> reported;
+  try {
+    reported = await (source as ZcashSubtreeRootSource).fetchSubtreeRoots(pool);
+  } on Exception {
+    // A server without them: every block since the note is read instead.
+    return const [];
+  }
+  final complete = <ZcashSubtreeRoot>[];
+  for (final subtree in reported) {
+    if (subtree.completingHeight > anchorHeight ||
+        (complete.isNotEmpty &&
+            subtree.completingHeight < complete.last.completingHeight)) {
+      break;
+    }
+    complete.add(subtree);
+  }
+  return complete;
+}
+
+/// The block ranges to scan for [notes], in order and apart: from each note
+/// to the anchor, or to the block that completed the note's subtree when the
+/// anchor is more than a piece beyond it. Ranges less than a piece apart are
+/// joined.
+List<({int start, int end})> _rangesToScan(
+  List<ZcashSpendNoteIdentity> notes,
+  List<ZcashSubtreeRoot> subtrees, {
+  required int anchorHeight,
+  required int chunkBlocks,
+}) {
+  final wanted = [
+    for (final note in notes)
+      (
+        start: note.height,
+        end: () {
+          final subtree = note.commitmentPosition >> _subtreeHeight;
+          if (subtree >= subtrees.length) return anchorHeight;
+          final completed = subtrees[subtree].completingHeight;
+          return completed >= note.height &&
+                  anchorHeight - completed > chunkBlocks
+              ? completed
+              : anchorHeight;
+        }(),
+      ),
+  ]..sort((a, b) => a.start.compareTo(b.start));
+  final ranges = <({int start, int end})>[];
+  for (final range in wanted) {
+    if (ranges.isNotEmpty && range.start - ranges.last.end <= chunkBlocks) {
+      final last = ranges.removeLast();
+      ranges.add((
+        start: last.start,
+        end: range.end > last.end ? range.end : last.end,
+      ));
+    } else {
+      ranges.add(range);
+    }
+  }
+  return ranges;
 }
 
 ZcashScannedNote _withWitness(ZcashScannedNote note, String witness) =>
@@ -271,11 +412,17 @@ String? _frontierOf(TreeState state, String pool) => switch (pool) {
 /// The scan's root has to be the root of the node's tree at the anchor,
 /// which a scan of no blocks derives from the tree state. Returns that scan,
 /// with the roots of all three trees there.
+///
+/// Given [witnesses] and [subtrees], that scan also completes the witnesses
+/// that stop at the end of their note's subtree, and refuses one that is
+/// then not rooted at the node's tree.
 Future<ZcashScanResult> _requireExactAnchor({
   required ZcashSpendMaterialSource source,
   required String pool,
-  required ZcashScanResult scanned,
+  required String? scannedRoot,
   required TreeState anchorState,
+  Map<String, String>? witnesses,
+  List<ZcashSubtreeRoot>? subtrees,
 }) async {
   final frontier = _frontierOf(anchorState, pool);
   if (frontier == null || frontier.isEmpty) {
@@ -298,13 +445,21 @@ Future<ZcashScanResult> _requireExactAnchor({
       priorSaplingFrontier: sapling,
       priorOrchardFrontier: present('orchard'),
       priorIronwoodFrontier: present('ironwood'),
+      trackedWitnesses: witnesses == null
+          ? null
+          : ZcashTrackedWitnesses.forPool(pool, witnesses),
+      subtreeRoots: subtrees == null
+          ? null
+          : ZcashSubtreeRoots.forPool(pool, [
+              for (final subtree in subtrees) subtree.rootHex,
+            ]),
       blocks: const [],
     ),
   );
   final root = ZcashSpendMaterial.anchorOf(boundary, pool);
   if (boundary.scannedBlocks != 0 ||
       root == null ||
-      root != ZcashSpendMaterial.anchorOf(scanned, pool)) {
+      (scannedRoot != null && root != scannedRoot)) {
     throw ZcashModelException(
       'the continuous scan reported a $pool anchor root that is not the '
       'exact root independently derived from the anchor tree state',
