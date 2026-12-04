@@ -1,0 +1,514 @@
+import 'package:fixnum/fixnum.dart';
+import 'package:test/test.dart';
+import 'package:zcash/zcash.dart';
+
+const _fingerprint = 'kept-witnesses-test';
+
+List<int> _hashBytes(int height, {int chain = 0}) {
+  final bytes = List<int>.filled(32, 0);
+  bytes[0] = chain;
+  bytes[1] = height & 0xff;
+  bytes[2] = (height >> 8) & 0xff;
+  return bytes;
+}
+
+String _hashHex(int height, {int chain = 0}) => [
+  for (final b in _hashBytes(height, chain: chain))
+    b.toRadixString(16).padLeft(2, '0'),
+].join();
+
+String _txOf(int height) => height.toRadixString(16).padLeft(2, '0') * 32;
+
+String _nullifierOf(int height) =>
+    (height + 1).toRadixString(16).padLeft(2, '0') * 32;
+
+String _keyOf(int height) => '${_txOf(height)}:0';
+
+/// The witness a scan that ended at [height] makes, or advances one to.
+String _witnessAt(int height) => height.toRadixString(16).padLeft(4, '0');
+
+/// The note of the block at [height]: as a sync stores it, or with a
+/// [witness] and what it is rebuilt from, as a scan that is asked for
+/// witnesses reports it.
+ZcashScannedNote _note(int height, {String? witness}) => ZcashScannedNote(
+  height: height,
+  tx: _txOf(height),
+  output: 0,
+  value: 1000,
+  pool: 'ironwood',
+  nullifier: _nullifierOf(height),
+  commitmentPosition: height,
+  witness: witness,
+  recipient: witness == null ? null : 'u1test',
+  rseed: witness == null ? null : '33' * 32,
+  rho: witness == null ? null : '44' * 32,
+  noteVersion: witness == null ? null : 'v3',
+);
+
+/// A chain of empty blocks whose scans witness the notes at [noteHeights]
+/// and advance the witnesses they are given.
+class _Source {
+  _Source({required this.noteHeights, this.forkedFrom});
+
+  final List<int> noteHeights;
+
+  /// The blocks from this height on are of another chain.
+  final int? forkedFrom;
+
+  final List<(int, int)> fetched = [];
+  final List<int> treeStates = [];
+  final List<Map<String, String>> tracked = [];
+  Object? scanFailure;
+  Object? fetchFailure;
+
+  int _chainAt(int height) =>
+      forkedFrom != null && height >= forkedFrom! ? 1 : 0;
+
+  Future<ZcashLightwalletdScanSource> fetchRange(int start, int end) async {
+    if (fetchFailure != null) throw fetchFailure!;
+    fetched.add((start, end));
+    return ZcashLightwalletdScanSource([
+      for (var height = start; height <= end; height++)
+        CompactBlock()
+          ..height = Int64(height)
+          ..hash = _hashBytes(height, chain: _chainAt(height))
+          ..prevHash = _hashBytes(height - 1, chain: _chainAt(height - 1)),
+    ]);
+  }
+
+  Future<TreeState> fetchTreeState(int height) async {
+    treeStates.add(height);
+    return TreeState(
+      hash: reverseTxidByteOrder(_hashHex(height, chain: _chainAt(height))),
+      height: height,
+      time: 0,
+      ironwood: ShieldedTree(finalState: 'tree-$height'),
+    );
+  }
+
+  Future<ZcashScanResult> scan(ScanInputEnvelope envelope) async {
+    if (scanFailure != null) throw scanFailure!;
+    final range = envelope.range!;
+    expect(envelope.includeOrchardWitnesses, isTrue);
+    expect(envelope.priorIronwoodFrontier, 'tree-${range.start - 1}');
+    final given = envelope.trackedWitnesses?.ironwood ?? const {};
+    tracked.add(given);
+    for (final witness in given.values) {
+      // A witness continues from the tree the piece before ended on.
+      expect(witness, _witnessAt(range.start - 1));
+    }
+    final found = [
+      for (final height in noteHeights)
+        if (range.start <= height && height <= range.end)
+          _note(height, witness: _witnessAt(range.end)),
+    ];
+    return ZcashScanResult(
+      scannedBlocks: range.end - range.start + 1,
+      discoveredNotes: found.length,
+      totalValue: 1000 * found.length,
+      scannedHeightRange: range,
+      notes: found,
+      advancedWitnesses: ZcashTrackedWitnesses(
+        ironwood: {for (final id in given.keys) id: _witnessAt(range.end)},
+      ),
+    );
+  }
+
+  Future<void> keep(
+    ZcashWalletSyncState wallet, {
+    int rangeSize = 30,
+    Future<void> Function()? onAdvanced,
+    void Function(int, int)? onProgress,
+  }) => wallet.keepIronwoodWitnesses(
+    fetchRange: fetchRange,
+    fetchTreeState: fetchTreeState,
+    scan: scan,
+    rangeSize: rangeSize,
+    onAdvanced: onAdvanced,
+    onProgress: onProgress,
+  );
+}
+
+ZcashScanResult _coverage(int start, int end) => ZcashScanResult(
+  scannedBlocks: end - start + 1,
+  discoveredNotes: 0,
+  totalValue: 0,
+  scannedHeightRange: CompactBlockScanRange(start: start, end: end),
+  notes: const [],
+);
+
+/// A wallet that has synced blocks 100 to [through], with a note at each of
+/// [noteHeights], the ones at [spent] spent in the block after them.
+ZcashWalletSyncState _wallet({
+  required int through,
+  List<int> noteHeights = const [],
+  List<int> spent = const [],
+  Map<String, Object?>? keptFrom,
+}) {
+  final ironwood = IronwoodNoteStore()
+    ..apply(_coverage(100, through), accountFingerprint: _fingerprint);
+  for (final height in noteHeights) {
+    ironwood.apply(
+      ZcashScanResult(
+        scannedBlocks: 1,
+        discoveredNotes: 1,
+        totalValue: 1000,
+        scannedHeightRange: CompactBlockScanRange(start: height, end: height),
+        notes: [_note(height)],
+        spends: [
+          if (spent.contains(height))
+            ZcashObservedSpend(
+              height: height + 1,
+              tx: _txOf(height + 1),
+              pool: 'ironwood',
+              nullifier: _nullifierOf(height),
+              index: 0,
+            ),
+        ],
+      ),
+      accountFingerprint: _fingerprint,
+    );
+  }
+  final wallet = ZcashWalletSyncState(
+    network: ZcashAddressNetwork.regtest,
+    cursor: ZcashLightwalletdSyncCursor(
+      nextHeight: through + 1,
+      priorIronwoodFrontier: 'tree-$through',
+      priorBlockHash: _hashHex(through),
+      trail: ZcashChainTrail(
+        checkpoints: [
+          ZcashChainCheckpoint(height: through, blockHash: _hashHex(through)),
+        ],
+      ),
+    ),
+    accountFingerprint: _fingerprint,
+    sapling: SaplingNoteStore()
+      ..apply(_coverage(100, through), accountFingerprint: _fingerprint),
+    orchard: OrchardNoteStore()
+      ..apply(_coverage(100, through), accountFingerprint: _fingerprint),
+    ironwood: ironwood,
+  );
+  if (keptFrom == null) return wallet;
+  // The witnesses an earlier state of the wallet wrote down, with the notes
+  // this one has synced since.
+  final earlier = {
+    for (final note
+        in ((keptFrom['ironwood'] as Map)['notes'] as List)
+            .cast<Map<String, Object?>>())
+      '${note['tx']}:${note['output']}': note['witness'] as String?,
+  };
+  final document = wallet.toJson();
+  for (final note
+      in ((document['ironwood'] as Map)['notes'] as List)
+          .cast<Map<String, Object?>>()) {
+    final witness = earlier['${note['tx']}:${note['output']}'];
+    if (witness != null) note['witness'] = witness;
+  }
+  document['witness_cursor'] = keptFrom['witness_cursor'];
+  return ZcashWalletSyncState.fromJson(document);
+}
+
+Map<String, String?> _witnesses(ZcashWalletSyncState wallet) => {
+  for (final note in wallet.ironwood.notes)
+    '${note.tx}:${note.output}': note.witness,
+};
+
+void main() {
+  test('the first call reads from the earliest unspent note to three blocks '
+      'below the wallet, in pieces', () async {
+    final wallet = _wallet(through: 200, noteHeights: [120, 150]);
+    final source = _Source(noteHeights: [120, 150]);
+    final progress = <(int, int)>[];
+    final written = <int?>[];
+
+    expect(wallet.witnessedThrough, isNull);
+    await source.keep(
+      wallet,
+      onProgress: (scanned, total) => progress.add((scanned, total)),
+      onAdvanced: () async => written.add(wallet.witnessedThrough),
+    );
+
+    expect(source.treeStates.first, 119);
+    expect(source.fetched, [(120, 149), (150, 179), (180, 197)]);
+    expect(source.tracked, [
+      <String, String>{},
+      {_keyOf(120): _witnessAt(149)},
+      {_keyOf(120): _witnessAt(179), _keyOf(150): _witnessAt(179)},
+    ]);
+    expect(progress, [(30, 78), (60, 78), (78, 78)]);
+    // After each piece the notes and the position agree.
+    expect(written, [149, 179, 197]);
+    expect(wallet.witnessedThrough, 197);
+    expect(wallet.witnessedBlockHash, _hashHex(197));
+    expect(_witnesses(wallet), {
+      _keyOf(120): _witnessAt(197),
+      _keyOf(150): _witnessAt(197),
+    });
+    // What a note is rebuilt from is reported only by a scan that makes
+    // witnesses: the notes have it now, and a spend can use them.
+    expect(wallet.ironwood.notes.map((note) => note.rseed), [
+      '33' * 32,
+      '33' * 32,
+    ]);
+    expect(wallet.ironwood.noteSet.spendable, hasLength(2));
+    expect(
+      ZcashWalletSyncState.fromJson(wallet.toJson()).ironwood.noteSet.spendable,
+      hasLength(2),
+    );
+    // The sync's own position is where it was.
+    expect(wallet.cursor.nextHeight, 201);
+  });
+
+  test('a later call reads the blocks since, and a restored wallet goes on '
+      'from what it wrote down', () async {
+    final first = _wallet(through: 200, noteHeights: [120]);
+    await _Source(noteHeights: [120]).keep(first);
+
+    final wallet = _wallet(
+      through: 210,
+      noteHeights: [120, 204],
+      keptFrom: first.toJson(),
+    );
+    expect(wallet.witnessedThrough, 197);
+    final source = _Source(noteHeights: [120, 204]);
+    await source.keep(wallet);
+
+    expect(source.fetched, [(198, 207)]);
+    expect(source.treeStates, [207]);
+    expect(source.tracked, [
+      {_keyOf(120): _witnessAt(197)},
+    ]);
+    expect(wallet.witnessedThrough, 207);
+    expect(_witnesses(wallet), {
+      _keyOf(120): _witnessAt(207),
+      _keyOf(204): _witnessAt(207),
+    });
+
+    // Nothing new: nothing is read.
+    final idle = _Source(noteHeights: [120, 204]);
+    await idle.keep(wallet);
+    expect(idle.fetched, isEmpty);
+    expect(wallet.witnessedThrough, 207);
+  });
+
+  test('a note above the witnessed height has no witness until the chain '
+      'has grown past it', () async {
+    final wallet = _wallet(through: 200, noteHeights: [120, 199]);
+    await _Source(noteHeights: [120, 199]).keep(wallet);
+
+    expect(wallet.witnessedThrough, 197);
+    expect(_witnesses(wallet), {
+      _keyOf(120): _witnessAt(197),
+      _keyOf(199): null,
+    });
+  });
+
+  test('a spent note loses its witness, and the blocks up to the next '
+      'unspent note are not read', () async {
+    final first = _wallet(through: 200, noteHeights: [120]);
+    await _Source(noteHeights: [120]).keep(first);
+
+    final wallet = _wallet(
+      through: 400,
+      noteHeights: [120, 380],
+      spent: [120],
+      keptFrom: first.toJson(),
+    );
+    final source = _Source(noteHeights: [120, 380]);
+    await source.keep(wallet);
+
+    expect(source.treeStates.first, 379);
+    expect(source.fetched, [(380, 397)]);
+    expect(_witnesses(wallet), {
+      _keyOf(120): null,
+      _keyOf(380): _witnessAt(397),
+    });
+
+    // With every note spent there is nothing to keep.
+    final empty = _wallet(
+      through: 400,
+      noteHeights: [120],
+      spent: [120],
+      keptFrom: first.toJson(),
+    );
+    final unused = _Source(noteHeights: [120]);
+    await unused.keep(empty);
+    expect(unused.fetched, isEmpty);
+    expect(empty.witnessedThrough, isNull);
+    expect(_witnesses(empty), {_keyOf(120): null});
+  });
+
+  test('an old note that has no witness yet starts the witnesses over from '
+      'it', () async {
+    final first = _wallet(through: 200, noteHeights: [150]);
+    await _Source(noteHeights: [150]).keep(first);
+
+    // A rescan found a note below the witnessed height.
+    final wallet = _wallet(
+      through: 200,
+      noteHeights: [110, 150],
+      keptFrom: first.toJson(),
+    );
+    final source = _Source(noteHeights: [110, 150]);
+    await source.keep(wallet, rangeSize: 1000);
+
+    expect(source.treeStates.first, 109);
+    expect(source.fetched, [(110, 197)]);
+    expect(_witnesses(wallet), {
+      _keyOf(110): _witnessAt(197),
+      _keyOf(150): _witnessAt(197),
+    });
+  });
+
+  test('witnesses of another chain are dropped', () async {
+    final first = _wallet(through: 200, noteHeights: [120]);
+    await _Source(noteHeights: [120]).keep(first);
+
+    // The chain parted below the witnessed height.
+    final wallet = _wallet(
+      through: 210,
+      noteHeights: [120],
+      keptFrom: first.toJson(),
+    );
+    final forked = _Source(noteHeights: [120], forkedFrom: 190);
+    await forked.keep(wallet);
+
+    expect(wallet.witnessedThrough, isNull);
+    expect(_witnesses(wallet), {_keyOf(120): null});
+
+    // The next call makes them again.
+    final source = _Source(noteHeights: [120]);
+    await source.keep(wallet, rangeSize: 1000);
+    expect(source.fetched, [(120, 207)]);
+    expect(wallet.witnessedThrough, 207);
+
+    // A chain shorter than the witnessed height does the same.
+    final shorter = _wallet(
+      through: 199,
+      noteHeights: [120],
+      keptFrom: first.toJson(),
+    );
+    expect(shorter.witnessedThrough, 197);
+    final again = _Source(noteHeights: [120]);
+    await again.keep(shorter, rangeSize: 1000);
+    expect(again.fetched, [(120, 196)]);
+    expect(shorter.witnessedThrough, 196);
+  });
+
+  test('a scan that refuses a witness drops them, and a server that does '
+      'not answer leaves them', () async {
+    final first = _wallet(through: 200, noteHeights: [120]);
+    await _Source(noteHeights: [120]).keep(first);
+    ZcashWalletSyncState later() =>
+        _wallet(through: 210, noteHeights: [120], keptFrom: first.toJson());
+
+    final unreachable = later();
+    await expectLater(
+      (_Source(
+        noteHeights: [120],
+      )..fetchFailure = StateError('unavailable')).keep(unreachable),
+      throwsStateError,
+    );
+    expect(unreachable.witnessedThrough, 197);
+    expect(_witnesses(unreachable), {_keyOf(120): _witnessAt(197)});
+
+    final cancelled = later();
+    await expectLater(
+      (_Source(
+        noteHeights: [120],
+      )..scanFailure = StateError('the scan was stopped')).keep(cancelled),
+      throwsStateError,
+    );
+    expect(cancelled.witnessedThrough, 197);
+
+    final refused = later();
+    await expectLater(
+      (_Source(noteHeights: [120])
+            ..scanFailure = StateError(
+              'scan_compact_blocks failed [tracked_witness_mismatch] a '
+              'tracked witness is not rooted at prior_ironwood_frontier',
+            ))
+          .keep(refused),
+      throwsStateError,
+    );
+    expect(refused.witnessedThrough, isNull);
+    expect(_witnesses(refused), {_keyOf(120): null});
+  });
+
+  test('a scan that has no witness for a note the wallet holds is '
+      'refused', () async {
+    final wallet = _wallet(through: 200, noteHeights: [120, 150]);
+    // This chain has no note at 150.
+    await expectLater(
+      _Source(noteHeights: [120]).keep(wallet, rangeSize: 1000),
+      throwsA(isA<ZcashModelException>()),
+    );
+    expect(wallet.witnessedThrough, isNull);
+    expect(_witnesses(wallet), {_keyOf(120): null, _keyOf(150): null});
+  });
+
+  test('a document whose witnesses are above the wallet position is read '
+      'without them', () async {
+    final first = _wallet(through: 200, noteHeights: [120]);
+    await _Source(noteHeights: [120]).keep(first);
+    expect(ZcashWalletSyncState.fromJson(first.toJson()).witnessedThrough, 197);
+
+    final behind = _wallet(
+      through: 150,
+      noteHeights: [120],
+      keptFrom: first.toJson(),
+    );
+    expect(behind.witnessedThrough, isNull);
+    // A document of a build that kept none has no such field.
+    expect(
+      _wallet(through: 150).toJson().containsKey('witness_cursor'),
+      isFalse,
+    );
+  });
+
+  test('a scan that finds a note other than the wallet holds it is '
+      'refused', () async {
+    final wallet = _wallet(through: 200, noteHeights: [120]);
+    final source = _Source(noteHeights: [120]);
+    await expectLater(
+      wallet.keepIronwoodWitnesses(
+        fetchRange: source.fetchRange,
+        fetchTreeState: source.fetchTreeState,
+        scan: (envelope) async {
+          final result = await source.scan(envelope);
+          return ZcashScanResult(
+            scannedBlocks: result.scannedBlocks,
+            discoveredNotes: 1,
+            totalValue: 2000,
+            scannedHeightRange: result.scannedHeightRange,
+            notes: [
+              ZcashScannedNote(
+                height: 120,
+                tx: _txOf(120),
+                output: 0,
+                value: 2000,
+                pool: 'ironwood',
+                nullifier: _nullifierOf(120),
+                commitmentPosition: 120,
+                witness: _witnessAt(197),
+              ),
+            ],
+            advancedWitnesses: result.advancedWitnesses,
+          );
+        },
+      ),
+      throwsA(isA<ZcashModelException>()),
+    );
+    expect(wallet.witnessedThrough, isNull);
+    expect(wallet.ironwood.notes.single.value, 1000);
+  });
+
+  test('two calls at once are refused', () async {
+    final wallet = _wallet(through: 200, noteHeights: [120]);
+    final source = _Source(noteHeights: [120]);
+    final running = source.keep(wallet);
+    await expectLater(source.keep(wallet), throwsA(isA<ZcashModelException>()));
+    await running;
+    expect(wallet.witnessedThrough, 197);
+  });
+}

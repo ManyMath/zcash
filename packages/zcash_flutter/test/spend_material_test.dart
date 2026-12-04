@@ -295,7 +295,174 @@ class _ChunkSource implements ZcashSpendMaterialSource {
   }
 }
 
+/// A wallet that has synced blocks 20 to 28 and holds the note of block 20.
+ZcashWalletSyncState _syncedWallet() {
+  ZcashScanResult scanned(
+    int start,
+    int end, [
+    List<ZcashScannedNote>? notes,
+  ]) => ZcashScanResult(
+    scannedBlocks: end - start + 1,
+    discoveredNotes: notes?.length ?? 0,
+    totalValue: 0,
+    notes: notes ?? const [],
+    scannedHeightRange: CompactBlockScanRange(start: start, end: end),
+  );
+  return ZcashWalletSyncState(
+    network: ZcashAddressNetwork.regtest,
+    cursor: ZcashLightwalletdSyncCursor.origin(height: 29),
+    accountFingerprint: _account,
+    sapling: SaplingNoteStore()
+      ..apply(scanned(20, 28), accountFingerprint: _account),
+    orchard: OrchardNoteStore()
+      ..apply(scanned(20, 28), accountFingerprint: _account),
+    // As a sync stores a note: without what it is rebuilt from, which a
+    // scan reports only when it is asked for witnesses.
+    ironwood: IronwoodNoteStore()
+      ..apply(
+        scanned(20, 28, [
+          ZcashScannedNote(
+            height: 20,
+            tx: _tx,
+            output: 0,
+            value: 50000,
+            pool: 'ironwood',
+            nullifier: _nullifier,
+            commitmentPosition: 0,
+          ),
+        ]),
+        accountFingerprint: _account,
+      ),
+  );
+}
+
+/// A [_ChunkSource] whose scan of no blocks answers for the witnesses it is
+/// given as the native scan does: it returns the ones rooted at the tree it
+/// starts from, and refuses the others.
+class _KeptSource extends _ChunkSource {
+  _KeptSource({this.rootedAt = 25});
+
+  /// The height of the tree the node answers with at the anchor.
+  final int rootedAt;
+  final List<ScanInputEnvelope> boundaries = [];
+
+  @override
+  Future<ZcashScanResult> scan(ScanInputEnvelope input) async {
+    if (input.blocks.isNotEmpty) return super.scan(input);
+    boundaries.add(input);
+    final tracked =
+        input.trackedWitnesses?.ironwood ?? const <String, String>{};
+    if (tracked.values.any(
+      (witness) => witness != _ChunkSource._witnessAt(rootedAt),
+    )) {
+      throw StateError(
+        'scan_compact_blocks failed [tracked_witness_mismatch] a tracked '
+        'witness is not rooted at prior_ironwood_frontier',
+      );
+    }
+    return _result(
+      blocks: 0,
+      advanced: tracked.isEmpty
+          ? null
+          : ZcashTrackedWitnesses(ironwood: tracked),
+    );
+  }
+}
+
 void main() {
+  test('a wallet that keeps its witnesses reads the anchor block only, and '
+      'has them checked against the tree there', () async {
+    final wallet = _syncedWallet();
+    final syncing = _KeptSource();
+    await wallet.keepIronwoodWitnesses(
+      fetchRange: syncing.fetchRange,
+      fetchTreeState: syncing.fetchTreeState,
+      scan: syncing.scan,
+    );
+    expect(syncing.ranges, [(20, 25)]);
+    expect(wallet.witnessedThrough, 25);
+    expect(wallet.ironwood.notes.single.witness, '19');
+
+    final source = _KeptSource();
+    final material = await acquireNativeSpendMaterial(
+      wallet: ZcashWalletSyncState.fromJson(wallet.toJson()),
+      request: ZcashSpendMaterialRequest.ironwood(
+        accountFingerprint: wallet.accountFingerprint,
+        notes: wallet.ironwood.notes,
+        anchorHeight: 25,
+      ),
+      source: source,
+    );
+
+    // The anchor block, and once more for the reorg check.
+    expect(source.ranges, [(25, 25), (25, 25)]);
+    expect(source.treeStates, [25, 25]);
+    expect(source.envelopes, isEmpty);
+    expect(source.boundaries.single.trackedWitnesses!.ironwood, {
+      '$_tx:0': '19',
+    });
+    expect(source.boundaries.single.subtreeRoots, isNull);
+    expect(material.notes.single.witness, '19');
+    expect(material.notes.single.value, 50000);
+    expect(material.notes.single.rseed, _rseed);
+    expect(material.scan.scannedBlocks, 0);
+    expect(material.anchorHeight, 25);
+    expect(material.anchorBlockHash, _hashHex(25));
+    expect(material.anchor, _ChunkSource._root);
+  });
+
+  test('kept witnesses are not used for another anchor, on another chain, '
+      'or when the tree at the anchor does not bear them out', () async {
+    final wallet = _syncedWallet();
+    final syncing = _KeptSource();
+    await wallet.keepIronwoodWitnesses(
+      fetchRange: syncing.fetchRange,
+      fetchTreeState: syncing.fetchTreeState,
+      scan: syncing.scan,
+    );
+    ZcashSpendMaterialRequest anchoredAt(int height) =>
+        ZcashSpendMaterialRequest.ironwood(
+          accountFingerprint: wallet.accountFingerprint,
+          notes: wallet.ironwood.notes,
+          anchorHeight: height,
+        );
+
+    // An anchor below the witnessed height: the blocks are read.
+    final below = _KeptSource();
+    final older = await acquireNativeSpendMaterial(
+      wallet: wallet,
+      request: anchoredAt(24),
+      source: below,
+    );
+    expect(below.ranges, [(20, 24), (24, 24)]);
+    expect(older.notes.single.witness, '18');
+
+    // The node's tree at the anchor is not the one the witnesses are
+    // rooted at: they are made again from the blocks.
+    final other = _KeptSource(rootedAt: 24);
+    final again = await acquireNativeSpendMaterial(
+      wallet: wallet,
+      request: anchoredAt(25),
+      source: other,
+    );
+    expect(other.ranges, [(25, 25), (20, 25), (25, 25)]);
+    expect(other.boundaries.first.trackedWitnesses!.ironwood, isNotEmpty);
+    expect(again.notes.single.witness, '19');
+    // The wallet's own witnesses are as they were.
+    expect(wallet.witnessedThrough, 25);
+    expect(wallet.ironwood.notes.single.witness, '19');
+
+    // A wallet whose witnesses were dropped has them acquired.
+    wallet.forgetIronwoodWitnesses();
+    final without = _KeptSource();
+    await acquireNativeSpendMaterial(
+      wallet: wallet,
+      request: anchoredAt(25),
+      source: without,
+    );
+    expect(without.ranges, [(20, 25), (25, 25)]);
+  });
+
   test('a long range is scanned in pieces that carry the witnesses', () async {
     final wallet = _restoredWallet();
     final source = _ChunkSource();

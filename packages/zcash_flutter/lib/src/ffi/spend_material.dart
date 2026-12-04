@@ -106,6 +106,13 @@ const _subtreeHeight = 16;
 /// from one pool into another names a root of each. Such a root is null when
 /// its tree is empty.
 ///
+/// When the wallet keeps the witnesses of its Ironwood notes (see
+/// [ZcashWalletSyncState.keepIronwoodWitnesses]) and the request is anchored
+/// where they are rooted, no block is read but the anchor's: the kept
+/// witnesses are checked against the node's tree there. A wallet without
+/// them, or one whose witnesses the node's tree does not bear out, has them
+/// acquired as above.
+///
 /// The wallet remains untouched. The returned material is intentionally not a
 /// serializable wallet model and should be discarded after transaction build.
 Future<ZcashSpendMaterial> acquireNativeSpendMaterial({
@@ -129,6 +136,8 @@ Future<ZcashSpendMaterial> acquireNativeSpendMaterial({
       'continuous witness scan can begin',
     );
   }
+  final kept = await _fromKeptWitnesses(wallet, request, source);
+  if (kept != null) return kept;
   final wanted = {
     for (final identity in request.noteIdentities) identity.key: identity,
   };
@@ -314,6 +323,109 @@ Future<ZcashSpendMaterial> acquireNativeSpendMaterial({
     anchorHeight: anchorHeight,
     anchorBlockHash: served.lastBlockHash!,
     scan: buildScan,
+  );
+}
+
+/// The material of a request anchored where the wallet's kept witnesses are
+/// rooted, or null when the wallet has none for it or the node's tree at
+/// the anchor does not bear them out.
+Future<ZcashSpendMaterial?> _fromKeptWitnesses(
+  ZcashWalletSyncState wallet,
+  ZcashSpendMaterialRequest request,
+  ZcashSpendMaterialSource source,
+) async {
+  final anchorHeight = request.anchorHeight;
+  if (request.pool != 'ironwood' || wallet.witnessedThrough != anchorHeight) {
+    return null;
+  }
+  final stored = {
+    for (final note in wallet.ironwood.notes) '${note.tx}:${note.output}': note,
+  };
+  final witnesses = <String, String>{};
+  for (final identity in request.noteIdentities) {
+    final witness = stored[identity.key]?.witness;
+    if (witness == null) return null;
+    witnesses[identity.key] = witness;
+  }
+
+  final served = await source.fetchRange(anchorHeight, anchorHeight);
+  final anchorState = await source.fetchTreeState(anchorHeight);
+  if (served.blocks.length != 1 ||
+      served.heights.single != anchorHeight ||
+      anchorState.height != anchorHeight ||
+      // The witnesses were made on another chain.
+      served.lastBlockHash == null ||
+      served.lastBlockHash != wallet.witnessedBlockHash) {
+    return null;
+  }
+  final ZcashScanResult boundary;
+  try {
+    // The scan refuses a witness that is not rooted at this tree.
+    boundary = await _requireExactAnchor(
+      source: source,
+      pool: 'ironwood',
+      scannedRoot: null,
+      anchorState: anchorState,
+      witnesses: witnesses,
+    );
+  } on Exception {
+    return null;
+  } on StateError {
+    return null;
+  }
+  final checked =
+      boundary.advancedWitnesses?.ironwood ?? const <String, String>{};
+  if (checked.length != witnesses.length ||
+      witnesses.keys.any((id) => !checked.containsKey(id))) {
+    return null;
+  }
+
+  final notes = [
+    for (final identity in request.noteIdentities)
+      _withWitness(stored[identity.key]!, checked[identity.key]!),
+  ];
+  final whole = ZcashScanResult(
+    scannedBlocks: 0,
+    discoveredNotes: notes.length,
+    totalValue: notes.fold(0, (sum, note) => sum + note.value),
+    notes: notes,
+    scannedHeightRange: CompactBlockScanRange(
+      start: request.earliestNoteHeight,
+      end: anchorHeight,
+    ),
+    orderedBlocks: 0,
+    saplingAnchor: boundary.saplingAnchor,
+    orchardAnchor: boundary.orchardAnchor,
+    ironwoodAnchor: boundary.ironwoodAnchor,
+  );
+  final List<ZcashScannedNote> selected;
+  try {
+    selected = _requireExactSelectedNotes(whole, request);
+  } on ZcashModelException {
+    return null;
+  }
+  await _requireUnchangedAnchor(
+    source: source,
+    request: request,
+    served: served,
+    anchorState: anchorState,
+  );
+  return ZcashSpendMaterial.verified(
+    accountFingerprint: request.accountFingerprint,
+    pool: 'ironwood',
+    anchorHeight: anchorHeight,
+    anchorBlockHash: served.lastBlockHash!,
+    scan: ZcashScanResult(
+      scannedBlocks: 0,
+      discoveredNotes: selected.length,
+      totalValue: whole.totalValue,
+      notes: selected,
+      scannedHeightRange: whole.scannedHeightRange,
+      orderedBlocks: 0,
+      saplingAnchor: whole.saplingAnchor,
+      orchardAnchor: whole.orchardAnchor,
+      ironwoodAnchor: whole.ironwoodAnchor,
+    ),
   );
 }
 
