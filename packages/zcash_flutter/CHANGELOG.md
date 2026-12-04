@@ -1,5 +1,12 @@
 ## Unreleased
 
+- `buildNativeZip318Transfer` builds and proves a planned ZIP 318 transfer.
+  `encodeZip318MigrationRequest` takes the regtest NU6.3 activation height:
+  without it a regtest transfer was signed for a chain on which NU6.3 never
+  activates. `zip318TransferFeeZatoshis` is the fee of a transfer, and
+  `Zip318Denominations.decomposeFunded` the denominations one note funds
+  when each transfer pays its fee from the change of the one before. A live
+  test moves an Orchard note to Ironwood in two such transfers on regtest.
 - A scan takes `tracked_witnesses`, witnesses from the scan of the blocks
   before it, and returns them advanced over its own blocks in
   `advanced_witnesses`.

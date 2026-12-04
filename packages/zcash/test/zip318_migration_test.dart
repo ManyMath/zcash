@@ -184,6 +184,82 @@ void main() {
     });
   });
 
+  group('decomposition of one note that pays its own fees', () {
+    test('every part and its fee come out of the note', () {
+      // 3.75 ZEC and the fees of its five transfers, and a little more.
+      const value = 375 * zec ~/ 100 + 5 * canonicalFee + 1234;
+      final funded = denominations.decomposeFunded(value, canonicalFee);
+      expect(funded.parts, [2 * zec, zec, zec ~/ 2, zec ~/ 5, zec ~/ 20]);
+      expect(funded.residualZatoshis, 1234);
+      expect(
+        funded.migratedZatoshis +
+            funded.totalFeeZatoshis(canonicalFee) +
+            funded.residualZatoshis,
+        value,
+      );
+    });
+
+    test('a part is left out when the note cannot pay its fee', () {
+      // One zatoshi short of a second transfer of 1 ZEC and its fee.
+      const value = 3 * zec + 2 * canonicalFee - 1;
+      final funded = denominations.decomposeFunded(value, canonicalFee);
+      expect(funded.parts.first, 2 * zec);
+      expect(funded.parts.skip(1), [
+        zec ~/ 2,
+        zec ~/ 5,
+        zec ~/ 5,
+        zec ~/ 20,
+        zec ~/ 50,
+        zec ~/ 50,
+      ]);
+      for (final part in funded.parts) {
+        expect(denominations.isCanonical(part), isTrue);
+      }
+      expect(
+        funded.migratedZatoshis +
+            funded.totalFeeZatoshis(canonicalFee) +
+            funded.residualZatoshis,
+        value,
+      );
+      expect(funded.residualZatoshis, lessThan(zec ~/ 100 + canonicalFee));
+    });
+
+    test('the change of any transfer funds the rest', () {
+      const value = 987654321;
+      final funded = denominations.decomposeFunded(value, canonicalFee);
+      var remaining = value;
+      for (final part in funded.parts) {
+        remaining -= part + canonicalFee;
+        final rest = denominations.decomposeFunded(remaining, canonicalFee);
+        expect(rest.residualZatoshis, funded.residualZatoshis);
+      }
+      expect(remaining, funded.residualZatoshis);
+    });
+
+    test('a note below the smallest denomination and its fee funds none', () {
+      final none = denominations.decomposeFunded(
+        zec ~/ 100 + canonicalFee - 1,
+        canonicalFee,
+      );
+      expect(none.parts, isEmpty);
+      expect(none.residualZatoshis, zec ~/ 100 + canonicalFee - 1);
+      expect(
+        denominations
+            .decomposeFunded(zec ~/ 100 + canonicalFee, canonicalFee)
+            .parts,
+        [zec ~/ 100],
+      );
+      expect(
+        () => denominations.decomposeFunded(-1, canonicalFee),
+        throwsA(isA<ZcashModelException>()),
+      );
+    });
+
+    test('the fee constant is the fee the tests of the builder expect', () {
+      expect(zip318TransferFeeZatoshis, canonicalFee);
+    });
+  });
+
   group('boundary anchors', () {
     const selection = Zip318AnchorSelection();
     const activation = 3428143;

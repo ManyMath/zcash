@@ -5,6 +5,7 @@ import 'package:zcash/zcash.dart';
 import '../sapling_proving_parameters.dart';
 import 'address_utils.dart';
 import 'ironwood_build_request.dart';
+import 'native_result.dart';
 import 'transparent_build_request.dart';
 import 'zcash_ffi_bindings.dart';
 
@@ -776,6 +777,38 @@ Zip318TransferPlan planNativeZip318Transfer({
     parameters:
         parameters ??
         Zip318Parameters.forNetwork(ZcashConsensusNetwork.fromJson(network)),
+  );
+}
+
+/// Builds and proves the transfer of [plan]: one Orchard spend, the Ironwood
+/// output of its denomination, and Orchard change when the funding note is
+/// not exact. [regtestNu63ActivationHeight] is for regtest only.
+IronwoodBuildResult buildNativeZip318Transfer({
+  required String network,
+  required Zip318TransferPlan plan,
+  required String seedHex,
+  int account = 0,
+  int? regtestNu63ActivationHeight,
+  DateTime? now,
+  ZcashFfiBindings? bindings,
+}) {
+  final ffi = bindings ?? ZcashFfiBindings.instance;
+  final raw = ffi.buildIronwoodTransaction(
+    encodeZip318MigrationRequest(
+      network: network,
+      plan: plan,
+      seedHex: seedHex,
+      account: account,
+      currentUnixTime: (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000,
+      regtestNu63ActivationHeight: regtestNu63ActivationHeight,
+    ),
+  );
+  return IronwoodBuildResult.fromJson(
+    parseNativeJsonObject(
+      raw,
+      context: 'build_ironwood_transaction/zip318',
+      redactSensitive: [seedHex],
+    ),
   );
 }
 

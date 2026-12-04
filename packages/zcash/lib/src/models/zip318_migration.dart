@@ -211,6 +211,40 @@ class Zip318Denominations {
     );
   }
 
+  /// The denominations one note of [zatoshis] can fund one after another,
+  /// each transfer from the change of the one before it and each paying
+  /// [feeZatoshis] on top of its denomination. The largest first. What is
+  /// left cannot fund a transfer.
+  ///
+  /// [decompose] leaves the fees to the caller, which suits funding notes
+  /// that note preparation made exact. Without it the fees come out of the
+  /// same note.
+  Zip318Decomposition decomposeFunded(int zatoshis, int feeZatoshis) {
+    if (zatoshis < 0 || feeZatoshis < 0) {
+      throw ZcashModelException(
+        'migratable value and fee must not be negative',
+      );
+    }
+    if (zatoshis > maxMoneyZatoshis) {
+      throw ZcashModelException('migratable value exceeds the money supply');
+    }
+    final descending = canonical.reversed.toList(growable: false);
+    var remaining = zatoshis;
+    final parts = <int>[];
+    while (true) {
+      final affordable = remaining - feeZatoshis;
+      final part = descending.where((d) => d <= affordable).firstOrNull;
+      if (part == null) break;
+      parts.add(part);
+      remaining -= part + feeZatoshis;
+    }
+    return Zip318Decomposition(
+      parts: parts,
+      residualZatoshis: remaining,
+      parameters: parameters,
+    );
+  }
+
   /// ZIP 318's randomized decomposition, for better balance hiding.
   Zip318Decomposition decomposeRandomized(int zatoshis, Random rng) {
     if (zatoshis < 0) {
@@ -444,6 +478,10 @@ class Zip318AnchorSelection {
     return a;
   }
 }
+
+/// The fee of one transfer: what ZIP 317 charges its three actions, with or
+/// without Orchard change. The native builder computes the same.
+const int zip318TransferFeeZatoshis = 15000;
 
 /// Carries no anchor: ZIP 318 draws each transfer's anchor at proving time,
 /// from the candidate set observed then (see [Zip318AnchorSelection]).

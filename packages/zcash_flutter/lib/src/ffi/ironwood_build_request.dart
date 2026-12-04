@@ -341,6 +341,8 @@ String encodeIronwoodBuildRequest({
 
 /// Builds at [Zip318TransferPlan.targetHeight], so a late transfer takes the
 /// next block's consensus branch, and keeps the expiry its schedule fixed.
+/// On regtest, [regtestNu63ActivationHeight] is the node's: without it the
+/// builder signs for a chain on which NU6.3 never activates.
 String encodeZip318MigrationRequest({
   required String network,
   required Zip318TransferPlan plan,
@@ -348,6 +350,7 @@ String encodeZip318MigrationRequest({
   int account = 0,
   String? rngSeedHex,
   int? currentUnixTime,
+  int? regtestNu63ActivationHeight,
 }) {
   final consensus = ZcashConsensusNetwork.fromJson(network);
   if (consensus != ZcashConsensusNetwork.regtest) {
@@ -374,6 +377,7 @@ String encodeZip318MigrationRequest({
     network: network,
     targetHeight: plan.targetHeight,
     expiryHeight: plan.expiryHeight,
+    regtestNu63ActivationHeight: regtestNu63ActivationHeight,
     anchor: IronwoodAnchorSource.anchor(plan.ironwoodAnchorHex),
     inputs: const [],
     orchardSpends: [

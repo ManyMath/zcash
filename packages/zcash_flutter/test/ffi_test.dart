@@ -1790,6 +1790,46 @@ void main() {
       });
     });
 
+    test('passes the regtest activation height on, when given one', () {
+      Zip318TransferPlan regtestPlan() => Zip318TransferPlan.forTransfer(
+        transfer: scheduled,
+        funding: Zip318FundingSelection.select(
+          transfer: scheduled,
+          notes: [scannedOrchardNote(denomination + fee)],
+        ),
+        anchorHeight: 3428352,
+        orchardAnchorHex: 'cd' * 32,
+        ironwoodAnchorHex: 'ef' * 32,
+        observedTipHeight: 3428599,
+        recipientAddress: 'uregtest1self',
+        parameters: Zip318Parameters.forNetwork(
+          ZcashConsensusNetwork.regtest,
+          regtestNu63ActivationHeight: 130,
+        ),
+      );
+      expect(
+        decode(
+          encodeZip318MigrationRequest(
+            network: 'regtest',
+            plan: regtestPlan(),
+            seedHex: '00' * 32,
+            regtestNu63ActivationHeight: 130,
+          ),
+        )['regtest_nu63_activation_height'],
+        130,
+      );
+      expect(
+        decode(
+          encodeZip318MigrationRequest(
+            network: 'regtest',
+            plan: regtestPlan(),
+            seedHex: '00' * 32,
+          ),
+        ).containsKey('regtest_nu63_activation_height'),
+        isFalse,
+      );
+    });
+
     test('refuses a plan scheduled for another network', () {
       expect(
         () => encodeZip318MigrationRequest(
