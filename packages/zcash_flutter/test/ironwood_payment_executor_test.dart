@@ -89,7 +89,9 @@ class _Backend implements IronwoodPaymentBackend {
       vin: 0,
       vout: transparent.length,
       saplingSpends: request.saplingSpends.length,
-      saplingOutputs: sapling.isEmpty ? 0 : 2,
+      // A transaction with Sapling spends or outputs is padded to two
+      // Sapling outputs.
+      saplingOutputs: sapling.isEmpty && request.saplingSpends.isEmpty ? 0 : 2,
       ironwoodActions: 1,
       ironwoodSpends: request.ironwoodSpends.length,
       ironwoodOutputs:
@@ -236,8 +238,8 @@ void main() {
             }),
           );
       const encoded = 'uregtest1-exact-sapling-funded-recipient';
-      final routed = resolveProposalOutput(
-        recipient: ProposalRecipient(address: encoded, amountZatoshis: 50000),
+      ProposalOutput routedFor(int amount) => resolveProposalOutput(
+        recipient: ProposalRecipient(address: encoded, amountZatoshis: amount),
         address: const ZcashAddressMetadata(
           network: ZcashAddressNetwork.regtest,
           receiverType: ZcashAddressReceiverType.unified,
@@ -275,7 +277,27 @@ void main() {
         transactionExpiryHeight: 340,
         currentUnixTime: 1000,
       );
+      final routed = routedFor(50000);
       final backend = _Backend();
+
+      // A payment of everything but the fee has no Sapling change. The
+      // builder still pads the Sapling outputs to two.
+      final sweepBackend = _Backend();
+      final sweep = prepareNativeSaplingPayment(
+        scan: _saplingScan(),
+        output: routedFor(90000),
+        saplingChangeAddress: 'zregtest-wallet-change',
+        targetHeight: 301,
+        expiryHeight: 340,
+        network: ZcashNetwork.regtest,
+        provingParameters: parameters,
+        backend: sweepBackend,
+      );
+      expect(sweep.plan.changeZatoshis, 0);
+      expect(sweep.plan.feeZatoshis, 10000);
+      expect(sweepBackend.builds.single.outputs, isEmpty);
+      expect(sweepBackend.builds.single.ironwoodOutput.valueZatoshis, 90000);
+      expect(sweep.transaction.saplingOutputs, 2);
 
       final prepared = prepareNativeSaplingPayment(
         scan: _saplingScan(),

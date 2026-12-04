@@ -293,9 +293,11 @@ class SaplingPreparedPayment {
       plan.notes.length,
       transaction.saplingSpends,
     );
+    // A transaction with Sapling spends has at least two Sapling outputs:
+    // the builder pads with dummies, also when there is no change.
     require(
       'ZIP 317 padded Sapling output count',
-      plan.changeZatoshis > 0 ? 2 : 0,
+      2,
       transaction.saplingOutputs,
     );
     require('transparent output count', 0, transaction.vout);
