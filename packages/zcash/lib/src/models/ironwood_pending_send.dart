@@ -109,11 +109,15 @@ class IronwoodPendingSendRecord {
     required List<IronwoodPendingPaymentOutput> paymentOutputs,
     this.confirmedHeight,
     this.confirmedBlockHash,
+    this.settledHeight,
   }) : selectedNullifiers = Set.unmodifiable(selectedNullifiers),
        paymentOutputs = List.unmodifiable(paymentOutputs);
 
   static const int version = 3;
 
+  /// Empty once [IronwoodPendingSendState.dropSettledTransactions] has
+  /// dropped it: the transaction of a send mined too deep to be reorganised
+  /// away is never submitted again. [settledHeight] is then set.
   final String transactionHex;
   final String txid;
   final Set<String> selectedNullifiers;
@@ -128,6 +132,9 @@ class IronwoodPendingSendRecord {
   final List<IronwoodPendingPaymentOutput> paymentOutputs;
   final int? confirmedHeight;
   final String? confirmedBlockHash;
+
+  /// The height this send was mined at, once its transaction was dropped.
+  final int? settledHeight;
 
   bool get isConfirmed => confirmedHeight != null;
 
@@ -149,6 +156,7 @@ class IronwoodPendingSendRecord {
     'payment_outputs': paymentOutputs.map((output) => output.toJson()).toList(),
     if (confirmedHeight != null) 'confirmed_height': confirmedHeight,
     if (confirmedBlockHash != null) 'confirmed_block_hash': confirmedBlockHash,
+    if (settledHeight != null) 'settled_height': settledHeight,
   };
 
   factory IronwoodPendingSendRecord.fromJson(Map<String, Object?> json) {
@@ -171,6 +179,7 @@ class IronwoodPendingSendRecord {
     final created = _integer(json, 'created_height');
     final confirmedHeight = _optionalInteger(json, 'confirmed_height');
     final confirmedHash = _optionalString(json, 'confirmed_block_hash');
+    final settledHeight = _optionalInteger(json, 'settled_height');
     final destination = _destination(json['actual_destination_pool']);
     final sourcePool = documentVersion == 1
         ? ShieldedPendingSourcePool.ironwood
@@ -201,6 +210,7 @@ class IronwoodPendingSendRecord {
       created: created,
       confirmedHeight: confirmedHeight,
       confirmedHash: confirmedHash,
+      settledHeight: settledHeight,
     );
     if (paymentOutputs != null &&
         (paymentOutputs.isEmpty ||
@@ -243,6 +253,7 @@ class IronwoodPendingSendRecord {
           ],
       confirmedHeight: confirmedHeight,
       confirmedBlockHash: confirmedHash,
+      settledHeight: settledHeight,
     );
   }
 
@@ -251,8 +262,9 @@ class IronwoodPendingSendRecord {
     int? confirmedHeight,
     String? confirmedBlockHash,
     bool clearConfirmation = false,
+    int? settledHeight,
   }) => IronwoodPendingSendRecord._(
-    transactionHex: transactionHex,
+    transactionHex: settledHeight == null ? transactionHex : '',
     txid: txid,
     selectedNullifiers: selectedNullifiers,
     sourcePool: sourcePool,
@@ -270,6 +282,7 @@ class IronwoodPendingSendRecord {
     confirmedBlockHash: clearConfirmation
         ? null
         : confirmedBlockHash ?? this.confirmedBlockHash,
+    settledHeight: settledHeight ?? this.settledHeight,
   );
 
   @override
@@ -651,6 +664,45 @@ class IronwoodPendingSendState
     _records.removeAt(index);
   }
 
+  /// The depth below which no node reorganises its chain: zebrad and zcashd
+  /// both refuse to roll back 100 blocks.
+  static const int settledConfirmations = 100;
+
+  /// Drops the transaction of each send mined at least [confirmations]
+  /// blocks below [chainHeight], which keeps the rest of its record: a
+  /// transaction is a few kilobytes and the state is read as a whole.
+  /// A send is mined at the height [reconcileWithScan] confirmed it at, or
+  /// at the one [minedHeightOf] reports for its txid, for a wallet that
+  /// finds its sends in its own history. Reports whether a record changed.
+  bool dropSettledTransactions({
+    required int chainHeight,
+    int? Function(String txid)? minedHeightOf,
+    int confirmations = settledConfirmations,
+  }) {
+    if (confirmations < settledConfirmations) {
+      throw ArgumentError.value(
+        confirmations,
+        'confirmations',
+        'a send that can still be reorganised away keeps its transaction',
+      );
+    }
+    var changed = false;
+    for (var index = 0; index < _records.length; index++) {
+      final record = _records[index];
+      if (record.transactionHex.isEmpty) continue;
+      final minedHeight =
+          record.confirmedHeight ?? minedHeightOf?.call(record.txid);
+      if (minedHeight == null ||
+          minedHeight < record.createdHeight ||
+          chainHeight - minedHeight < confirmations) {
+        continue;
+      }
+      _records[index] = record._copyWith(settledHeight: minedHeight);
+      changed = true;
+    }
+    return changed;
+  }
+
   /// Reconciles spends only when the block identity from [scan] agrees with
   /// the independently read canonical block identity at the same height.
   void reconcileWithScan({
@@ -661,6 +713,8 @@ class IronwoodPendingSendState
     for (var index = 0; index < _records.length; index++) {
       var record = _records[index];
       final confirmedHeight = record.confirmedHeight;
+      // A send without its transaction is settled for good.
+      if (record.transactionHex.isEmpty) continue;
       if (confirmedHeight != null) {
         final canonical = canonicalBlockHashAt(confirmedHeight);
         if (canonical != null &&
@@ -832,11 +886,14 @@ void _validate({
   required int created,
   int? confirmedHeight,
   String? confirmedHash,
+  int? settledHeight,
 }) {
   final confirmationIsPaired =
       (confirmedHeight == null) == (confirmedHash == null);
   if (!_isHex(transactionHex) ||
-      transactionHex.isEmpty ||
+      // A send is without its transaction exactly when it is settled.
+      transactionHex.isEmpty != (settledHeight != null) ||
+      (settledHeight != null && settledHeight < created) ||
       transactionHex.length.isOdd ||
       !_is32ByteHex(txid) ||
       nullifiers.isEmpty ||

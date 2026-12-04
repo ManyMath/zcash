@@ -716,4 +716,135 @@ void main() {
     expect(reorged.broadcastState, IronwoodPendingBroadcastState.acknowledged);
     expect(pending.reservedNullifiersAt(306), {'a1' * 32});
   });
+
+  test(
+    'a send mined too deep to be reorganised drops its transaction',
+    () async {
+      final scan = _scan([_note('a1' * 32, 100000)]);
+      final prepared = _prepared(_plan(scan));
+      final pending = IronwoodPendingSendState()
+        ..addPrepared(
+          prepared,
+          actualDestinationPool: IronwoodDestinationPool.ironwood,
+          createdHeight: 299,
+        );
+      await broadcastIronwoodSend(
+        send: prepared,
+        pendingSends: pending,
+        chainHeight: 300,
+        submit: (_) async => _txid,
+      );
+      // Not mined: it keeps its transaction at any height.
+      expect(pending.dropSettledTransactions(chainHeight: 9999), isFalse);
+
+      final mined = ZcashScanResult(
+        scannedBlocks: 1,
+        discoveredNotes: 0,
+        totalValue: 0,
+        notes: const [],
+        spends: [
+          ZcashObservedSpend(
+            height: 305,
+            tx: reverseTxidByteOrder(_txid),
+            pool: 'ironwood',
+            nullifier: 'a1' * 32,
+            index: 0,
+          ),
+        ],
+      );
+      pending.reconcileWithScan(
+        scan: mined,
+        canonicalBlockHashAt: (_) => 'bb' * 32,
+        scannedBlockHashAt: (_) => 'bb' * 32,
+      );
+      expect(pending.dropSettledTransactions(chainHeight: 404), isFalse);
+      expect(pending.records.single.transactionHex, prepared.transactionHex);
+      expect(
+        () =>
+            pending.dropSettledTransactions(chainHeight: 404, confirmations: 6),
+        throwsArgumentError,
+      );
+
+      expect(pending.dropSettledTransactions(chainHeight: 405), isTrue);
+      expect(pending.dropSettledTransactions(chainHeight: 406), isFalse);
+      final settled = IronwoodPendingSendState.fromJson(
+        pending.toJson(),
+      ).records.single;
+      expect(settled.transactionHex, isEmpty);
+      expect(settled.settledHeight, 305);
+      expect(settled.confirmedHeight, 305);
+      expect(settled.amountZatoshis, pending.records.single.amountZatoshis);
+      expect(settled.feeZatoshis, 10000);
+      expect(settled.paymentOutputs, hasLength(1));
+
+      // Its confirmation is final: a different block at its height changes
+      // nothing.
+      pending.reconcileWithScan(
+        scan: mined,
+        canonicalBlockHashAt: (_) => 'cc' * 32,
+        scannedBlockHashAt: (_) => 'bb' * 32,
+      );
+      expect(pending.records.single.confirmedHeight, 305);
+
+      // A record is without its transaction exactly when it is settled.
+      final record = Map<String, Object?>.of(
+        (pending.toJson()['records']! as List).single as Map<String, Object?>,
+      );
+      expect(
+        () => IronwoodPendingSendRecord.fromJson(
+          Map.of(record)..remove('settled_height'),
+        ),
+        throwsA(isA<IronwoodPendingSendException>()),
+      );
+      expect(
+        () => IronwoodPendingSendRecord.fromJson({
+          ...record,
+          'transaction': prepared.transactionHex,
+        }),
+        throwsA(isA<IronwoodPendingSendException>()),
+      );
+    },
+  );
+
+  test('a wallet that finds its sends in its history settles them by '
+      'height', () async {
+    final scan = _scan([_note('a1' * 32, 100000)]);
+    final prepared = _prepared(_plan(scan));
+    final pending = IronwoodPendingSendState()
+      ..addPrepared(
+        prepared,
+        actualDestinationPool: IronwoodDestinationPool.ironwood,
+        createdHeight: 299,
+      );
+    await broadcastIronwoodSend(
+      send: prepared,
+      pendingSends: pending,
+      chainHeight: 300,
+      submit: (_) async => _txid,
+    );
+    int? minedAt(String txid) => txid == _txid ? 305 : null;
+
+    expect(
+      pending.dropSettledTransactions(
+        chainHeight: 9999,
+        minedHeightOf: (_) => null,
+      ),
+      isFalse,
+    );
+    expect(
+      pending.dropSettledTransactions(chainHeight: 404, minedHeightOf: minedAt),
+      isFalse,
+    );
+    expect(
+      pending.dropSettledTransactions(chainHeight: 405, minedHeightOf: minedAt),
+      isTrue,
+    );
+    final settled = IronwoodPendingSendState.fromJson(
+      pending.toJson(),
+    ).records.single;
+    expect(settled.transactionHex, isEmpty);
+    expect(settled.settledHeight, 305);
+    expect(settled.isConfirmed, isFalse);
+    expect(settled.feeZatoshis, 10000);
+  });
 }
