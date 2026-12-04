@@ -1293,6 +1293,36 @@ fn scan_exports_sapling_witness_and_anchor_with_feature() {
         "witness position equals the note's commitment position"
     );
 
+    // The block is from before Canopy: its note has no rseed, and is rebuilt
+    // from its commitment randomness.
+    assert!(note["rseed"].is_null(), "{note}");
+    let rcm_hex = note["rcm"].as_str().expect("rcm exported");
+    assert_eq!(rcm_hex.len(), 64);
+    #[cfg(feature = "ironwood-tx-build")]
+    {
+        let rcm_bytes: [u8; 32] = hex::decode(rcm_hex).unwrap().try_into().unwrap();
+        let rcm = Option::<jubjub::Fr>::from(jubjub::Fr::from_bytes(&rcm_bytes)).expect("rcm");
+        let recipient = zcash_keys::encoding::decode_payment_address(
+            zcash_address::constants::testnet::HRP_SAPLING_PAYMENT_ADDRESS,
+            note["recipient"].as_str().expect("recipient exported"),
+        )
+        .expect("recipient decodes");
+        let rebuilt = recipient.create_note(
+            sapling::value::NoteValue::from_raw(value),
+            sapling::Rseed::BeforeZip212(rcm),
+        );
+        // The helper puts transactions of others around the wallet's.
+        let cmu = rebuilt.cmu().to_bytes();
+        assert!(
+            block
+                .vtx
+                .iter()
+                .flat_map(|tx| tx.outputs.iter())
+                .any(|out| out.cmu.as_slice() == cmu.as_slice()),
+            "the note rebuilt from rcm is the one in the block"
+        );
+    }
+
     assert!(!out.to_string().contains("secret-extended-key"));
     assert!(!out.to_string().contains(TEST_SEED_HEX));
 }

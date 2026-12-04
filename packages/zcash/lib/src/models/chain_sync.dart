@@ -229,6 +229,7 @@ class ZcashChainSync {
             witness: note.witness,
             recipient: note.recipient,
             rseed: note.rseed,
+            rcm: note.rcm,
             rho: note.rho,
             noteVersion: note.noteVersion,
             blockHash: hashAt(note.height, note.blockHash ?? ''),

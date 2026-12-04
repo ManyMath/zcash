@@ -100,5 +100,7 @@ class SaplingNoteSet {
       unspent.every((entry) => entry.status == SaplingNoteStatus.spendable);
 
   static bool _isRebuildable(ZcashScannedNote note) =>
-      note.recipient != null && note.rseed != null && note.witness != null;
+      note.recipient != null &&
+      (note.rseed != null || note.rcm != null) &&
+      note.witness != null;
 }

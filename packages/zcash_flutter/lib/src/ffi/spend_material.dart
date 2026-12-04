@@ -256,6 +256,7 @@ ZcashScannedNote _withWitness(ZcashScannedNote note, String witness) =>
       witness: witness,
       recipient: note.recipient,
       rseed: note.rseed,
+      rcm: note.rcm,
       rho: note.rho,
       noteVersion: note.noteVersion,
       blockHash: note.blockHash,

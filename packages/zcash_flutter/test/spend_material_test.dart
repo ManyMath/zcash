@@ -52,6 +52,7 @@ ZcashScannedNote _note({
   String? witness,
   String pool = 'ironwood',
   String? rseed = _rseed,
+  String? rcm,
 }) => ZcashScannedNote(
   height: height,
   tx: _tx,
@@ -63,6 +64,7 @@ ZcashScannedNote _note({
   witness: witness,
   recipient: pool == 'sapling' ? 'zregtestsapling1test' : 'u1test',
   rseed: rseed,
+  rcm: rcm,
   rho: pool == 'sapling'
       ? null
       : '4444444444444444444444444444444444444444444444444444444444444444',
@@ -164,11 +166,17 @@ class _FakeSource implements ZcashSpendMaterialSource {
 /// height the scan ended on, as two hex digits, and advance a witness they
 /// are given to that height.
 class _ChunkSource implements ZcashSpendMaterialSource {
-  _ChunkSource({this.pool = 'ironwood', this.advances = true, this.rseed});
+  _ChunkSource({
+    this.pool = 'ironwood',
+    this.advances = true,
+    this.rseed,
+    this.rcm,
+  });
 
   final String pool;
   final bool advances;
   final String? rseed;
+  final String? rcm;
   final List<(int, int)> ranges = [];
   final List<int> treeStates = [];
   final List<ScanInputEnvelope> envelopes = [];
@@ -231,6 +239,7 @@ class _ChunkSource implements ZcashSpendMaterialSource {
             witness: _witnessAt(range.end),
             pool: pool,
             rseed: pool == 'sapling' ? rseed : _rseed,
+            rcm: rcm,
           ),
       ],
       range: range,
@@ -327,7 +336,21 @@ void main() {
     expect(material.anchor, _ChunkSource._root);
     expect(material.notes.single.witness, '19');
 
-    // A note from before ZIP 212 has no rseed to rebuild it from.
+    // A note from before ZIP 212 is rebuilt from its commitment randomness.
+    final old = await acquireNativeSpendMaterial(
+      wallet: wallet,
+      request: request(),
+      source: _ChunkSource(pool: 'sapling', rcm: _rseed),
+    );
+    expect(old.notes.single.rseed, isNull);
+    expect(old.notes.single.rcm, _rseed);
+    final spend = IronwoodBuildSpendNote.fromScannedNote(
+      old.notes.single,
+      anchorHex: old.anchor,
+    );
+    expect(spend.toRequestJson(), containsPair('rcm', _rseed));
+    expect(spend.toRequestJson().containsKey('rseed'), isFalse);
+    // A note with neither cannot be rebuilt.
     await expectLater(
       acquireNativeSpendMaterial(
         wallet: wallet,

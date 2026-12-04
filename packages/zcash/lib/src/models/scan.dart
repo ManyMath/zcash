@@ -551,6 +551,7 @@ class ZcashScannedNote {
     this.witness,
     this.recipient,
     this.rseed,
+    this.rcm,
     this.rho,
     this.noteVersion,
     this.blockHash,
@@ -576,6 +577,10 @@ class ZcashScannedNote {
 
   /// `null` unless witness export was requested, or for pre-ZIP-212 notes.
   final String? rseed;
+
+  /// The commitment randomness of a Sapling note from before ZIP 212, which
+  /// rebuilds the note in place of an rseed.
+  final String? rcm;
 
   final String? rho;
 
@@ -608,6 +613,7 @@ class ZcashScannedNote {
     witness: _optionalHex(json, 'witness', context: context),
     recipient: _optionalString(json, 'recipient', context: context),
     rseed: _optionalHex(json, 'rseed', context: context),
+    rcm: _optionalHex(json, 'rcm', context: context),
     rho: _optionalHex(json, 'rho', context: context),
     noteVersion: _optionalString(json, 'note_version', context: context),
     blockHash: _optionalHex(json, 'block_hash', context: context),

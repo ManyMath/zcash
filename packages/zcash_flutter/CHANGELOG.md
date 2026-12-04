@@ -12,6 +12,9 @@
 - A Sapling-funded payment that leaves no Sapling change is accepted: the
   check of the built transaction expected no Sapling outputs, and the builder
   pads them to two.
+- A Sapling note from before ZIP 212 can be moved to Ironwood. Such a note
+  has no rseed: the scan exports its commitment randomness as `rcm`, and the
+  Ironwood builder rebuilds the note from it.
 - Build host, Android and iOS native assets with a validated production-wallet
   Cargo feature profile, and expose a runtime capability assertion for apps.
 - Allow `code_assets` 1.2.1 through 2.x so applications can resolve

@@ -75,7 +75,7 @@ struct ParsedIronwoodOutput {
 struct ParsedSaplingSpend {
     value: u64,
     recipient: String,
-    rseed: [u8; 32],
+    rseed: Rseed,
     witness_bytes: Vec<u8>,
     anchor: [u8; 32],
 }
@@ -521,7 +521,25 @@ fn parse_request(request: &Value) -> Result<ParsedRequest, BuildError> {
                     )
                 })?
                 .to_string();
-            let rseed = read_hex_32(entry, "rseed", "invalid_request")?;
+            // A note from before ZIP 212 is rebuilt from its commitment
+            // randomness, `rcm`, in place of an rseed.
+            let rseed = match entry.get("rcm").filter(|rcm| !rcm.is_null()) {
+                Some(_) if entry.get("rseed").is_some_and(|rseed| !rseed.is_null()) => {
+                    return Err(err(
+                        "invalid_request",
+                        "a sapling spend carries either rseed or rcm, not both",
+                    ));
+                }
+                Some(_) => {
+                    let bytes = read_hex_32(entry, "rcm", "invalid_request")?;
+                    let rcm = Option::<jubjub::Fr>::from(jubjub::Fr::from_bytes(&bytes))
+                        .ok_or_else(|| {
+                            err("invalid_request", "rcm is not a canonical Jubjub scalar")
+                        })?;
+                    Rseed::BeforeZip212(rcm)
+                }
+                None => Rseed::AfterZip212(read_hex_32(entry, "rseed", "invalid_request")?),
+            };
             let witness_hex = entry
                 .get("witness")
                 .and_then(Value::as_str)
@@ -1118,10 +1136,7 @@ fn decode_sapling_spends<P: Parameters + Copy>(
                 "sapling spend recipient is not spendable by the account viewing key",
             ));
         }
-        let note = pa.create_note(
-            NoteValue::from_raw(spend.value),
-            Rseed::AfterZip212(spend.rseed),
-        );
+        let note = pa.create_note(NoteValue::from_raw(spend.value), spend.rseed);
         let witness: IncrementalWitness = read_incremental_witness(&spend.witness_bytes[..])
             .map_err(|_| err("invalid_request", "sapling spend witness is malformed"))?;
         if witness.root().to_bytes() != spend.anchor {
@@ -1879,13 +1894,40 @@ pub(crate) fn test_sapling_note_fixture(
     value: u64,
     rseed: [u8; 32],
 ) -> (String, String, String, String) {
+    test_sapling_note_fixture_with(seed, value, Rseed::AfterZip212(rseed), hex::encode(rseed))
+}
+
+/// A note from before ZIP 212, with its commitment randomness in place of
+/// the rseed.
+#[cfg(test)]
+pub(crate) fn test_pre_zip212_sapling_note_fixture(
+    seed: &[u8],
+    value: u64,
+    rcm: u64,
+) -> (String, String, String, String) {
+    let rcm = jubjub::Fr::from(rcm);
+    test_sapling_note_fixture_with(
+        seed,
+        value,
+        Rseed::BeforeZip212(rcm),
+        hex::encode(rcm.to_bytes()),
+    )
+}
+
+#[cfg(test)]
+fn test_sapling_note_fixture_with(
+    seed: &[u8],
+    value: u64,
+    rseed: Rseed,
+    rseed_hex: String,
+) -> (String, String, String, String) {
     use sapling::{CommitmentTree, Node};
     use zcash_primitives::merkle_tree::write_incremental_witness;
     let params = regtest_params(None);
     let usk = UnifiedSpendingKey::from_seed(&params, seed, AccountId::ZERO).expect("derive usk");
     let dfvk = usk.sapling().to_diversifiable_full_viewing_key();
     let to = dfvk.default_address().1;
-    let note = to.create_note(NoteValue::from_raw(value), Rseed::AfterZip212(rseed));
+    let note = to.create_note(NoteValue::from_raw(value), rseed);
     let mut tree = CommitmentTree::empty();
     tree.append(Node::from_cmu(&note.cmu()))
         .expect("append leaf");
@@ -1895,7 +1937,7 @@ pub(crate) fn test_sapling_note_fixture(
     write_incremental_witness(&witness, &mut witness_bytes).expect("serialize witness");
     (
         Address::Sapling(Box::new(to)).encode(&params),
-        hex::encode(rseed),
+        rseed_hex,
         hex::encode(witness_bytes),
         hex::encode(anchor),
     )

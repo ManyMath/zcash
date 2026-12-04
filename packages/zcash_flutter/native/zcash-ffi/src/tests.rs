@@ -3438,6 +3438,62 @@ fn build_ironwood_transaction_validates_sapling_spend_components() {
     )));
     assert_eq!(v["category"], "params_not_found", "{v}");
     assert!(!v.to_string().contains(TEST_SEED_HEX));
+
+    // A note from before ZIP 212 carries its commitment randomness.
+    let (old_recipient, old_rcm, old_witness, old_anchor) =
+        ironwood_build::test_pre_zip212_sapling_note_fixture(&seed_bytes, 100000, 7);
+    let old_spend = |randomness: String| {
+        build_ironwood_value(&request_with(format!(
+            r#"{{"value_zatoshis":100000,"recipient":"{old_recipient}",{randomness},
+                "witness":"{old_witness}","anchor":"{old_anchor}"}}"#
+        )))
+    };
+    let v = old_spend(format!(r#""rseed":null,"rcm":"{old_rcm}""#));
+    assert_eq!(v["category"], "params_not_found", "{v}");
+    let v = old_spend(format!(r#""rseed":"{rseed}","rcm":"{old_rcm}""#));
+    assert_eq!(v["category"], "invalid_request", "{v}");
+    let v = old_spend(format!(r#""rcm":"{}""#, "ff".repeat(32)));
+    assert_eq!(v["category"], "invalid_request", "{v}");
+}
+
+/// A Sapling note from before ZIP 212 is spent with its `rcm`: the proof is
+/// made for the commitment the witness holds.
+#[test]
+#[cfg(feature = "ironwood-tx-build")]
+fn build_ironwood_transaction_migrates_a_pre_zip212_sapling_note_with_supplied_params() {
+    let (spend_path, output_path) = match (
+        std::env::var("ZCASH_SAPLING_SPEND_PARAMS"),
+        std::env::var("ZCASH_SAPLING_OUTPUT_PARAMS"),
+    ) {
+        (Ok(s), Ok(o)) if !s.is_empty() && !o.is_empty() => (s, o),
+        _ => {
+            eprintln!(
+                "skipping the pre-ZIP 212 Sapling migration test: set \
+                 ZCASH_SAPLING_SPEND_PARAMS and ZCASH_SAPLING_OUTPUT_PARAMS"
+            );
+            return;
+        }
+    };
+    let to = regtest_unified_address();
+    let (tree_hex, _) = ironwood_build::test_tree_fixture(2);
+    let (recipient, rcm, witness, anchor) = ironwood_build::test_pre_zip212_sapling_note_fixture(
+        &hex::decode(TEST_SEED_HEX).unwrap(),
+        100000,
+        7,
+    );
+    let request = format!(
+        r#"{{"ironwood_build_version":1,"network":"regtest","target_height":10,
+             "ironwood_tree":"{tree_hex}","seed":"{TEST_SEED_HEX}","account":0,
+             "sapling_spends":[{{"value_zatoshis":100000,"recipient":"{recipient}",
+                 "rcm":"{rcm}","witness":"{witness}","anchor":"{anchor}"}}],
+             "spend_params_path":{spend_path:?},"output_params_path":{output_path:?},
+             "ironwood_output":{{"address":"{to}"}}}}"#
+    );
+    let v = build_ironwood_value(&request);
+    assert_eq!(v["status"], "ok", "migration build should succeed: {v}");
+    assert_eq!(v["proof_validity"], "real");
+    assert_eq!(v["sapling"]["spends"], 1);
+    assert_eq!(v["sapling_input_zatoshis"], 100000);
 }
 
 #[test]

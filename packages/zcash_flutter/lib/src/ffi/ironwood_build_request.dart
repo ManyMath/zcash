@@ -52,7 +52,11 @@ class IronwoodBuildSpendNote {
 
   final String recipientAddress;
 
-  final String rseedHex;
+  /// Null for a note from before ZIP 212, which has [rcmHex].
+  final String? rseedHex;
+
+  /// The commitment randomness of a note from before ZIP 212.
+  final String? rcmHex;
 
   final String witnessHex;
 
@@ -61,10 +65,18 @@ class IronwoodBuildSpendNote {
   const IronwoodBuildSpendNote({
     required this.valueZatoshis,
     required this.recipientAddress,
-    required this.rseedHex,
+    required String this.rseedHex,
     required this.witnessHex,
     required this.anchorHex,
-  });
+  }) : rcmHex = null;
+
+  const IronwoodBuildSpendNote.beforeZip212({
+    required this.valueZatoshis,
+    required this.recipientAddress,
+    required String this.rcmHex,
+    required this.witnessHex,
+    required this.anchorHex,
+  }) : rseedHex = null;
 
   factory IronwoodBuildSpendNote.fromScannedNote(
     ZcashScannedNote note, {
@@ -79,11 +91,23 @@ class IronwoodBuildSpendNote {
     }
     final recipient = note.recipient;
     final rseed = note.rseed;
+    final rcm = note.rcm;
     final witness = note.witness;
-    if (recipient == null || rseed == null || witness == null) {
+    if (recipient == null ||
+        (rseed == null && rcm == null) ||
+        witness == null) {
       throw ArgumentError(
         'the scanned Sapling note is missing recipient, rseed, or witness; '
         'rescan with includeSaplingWitnesses enabled',
+      );
+    }
+    if (rseed == null) {
+      return IronwoodBuildSpendNote.beforeZip212(
+        valueZatoshis: note.value,
+        recipientAddress: recipient,
+        rcmHex: rcm!,
+        witnessHex: witness,
+        anchorHex: anchorHex,
       );
     }
     return IronwoodBuildSpendNote(
@@ -98,7 +122,7 @@ class IronwoodBuildSpendNote {
   Map<String, Object?> toRequestJson() => {
     'value_zatoshis': valueZatoshis,
     'recipient': recipientAddress,
-    'rseed': rseedHex,
+    if (rseedHex != null) 'rseed': rseedHex else 'rcm': rcmHex,
     'witness': witnessHex,
     'anchor': anchorHex,
   };

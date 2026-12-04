@@ -23,6 +23,58 @@ int _stubFee(List<ZcashScannedNote> spends) =>
     5000 * (spends.length < 2 ? 2 : spends.length);
 
 void main() {
+  test('a note from before ZIP 212 is spendable with its rcm', () {
+    final parsed = ZcashScannedNote.fromJson({
+      'height': 200,
+      'tx': 'aa' * 32,
+      'output': 0,
+      'value': 100000,
+      'pool': 'sapling',
+      'nullifier': 'ab' * 32,
+      'commitment_position': 0,
+      'recipient': 'zregtestsapling1example',
+      'rseed': null,
+      'rcm': '0c' * 32,
+      'witness': '33' * 40,
+    });
+    expect(parsed.rseed, isNull);
+    expect(parsed.rcm, '0c' * 32);
+
+    final spendable = SaplingNoteSet.fromScan(notes: [parsed]);
+    expect(spendable.hasCompleteSpendComponents, isTrue);
+    // With neither, the note cannot be rebuilt.
+    final incomplete = SaplingNoteSet.fromScan(
+      notes: [
+        ZcashScannedNote(
+          height: 200,
+          tx: 'aa' * 32,
+          output: 0,
+          value: 100000,
+          pool: 'sapling',
+          nullifier: 'ab' * 32,
+          recipient: 'zregtestsapling1example',
+          witness: '33' * 40,
+        ),
+      ],
+    );
+    expect(incomplete.hasCompleteSpendComponents, isFalse);
+
+    // The store keeps it.
+    final store = SaplingNoteStore()
+      ..apply(
+        ZcashScanResult(
+          scannedBlocks: 1,
+          discoveredNotes: 1,
+          totalValue: 100000,
+          notes: [parsed],
+          scannedHeightRange: const CompactBlockScanRange(start: 200, end: 200),
+        ),
+        accountFingerprint: 'fp',
+      );
+    final restored = SaplingNoteStore.fromJson(store.toJson());
+    expect(restored.notes.single.rcm, '0c' * 32);
+  });
+
   group('SaplingInputSelection', () {
     test('one note covers the payment and leaves change', () {
       final notes = SaplingNoteSet.fromScan(

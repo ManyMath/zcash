@@ -812,13 +812,20 @@ fn scan_compact_blocks_json(
                         zcash_address::constants::hrp_sapling_payment_address(net_type),
                         &output.note().recipient(),
                     );
-                    let rseed = match output.note().rseed() {
-                        sapling::Rseed::AfterZip212(bytes) => Some(hex::encode(bytes)),
-                        sapling::Rseed::BeforeZip212(_) => None,
+                    // A note from before ZIP 212 has no rseed. Its commitment
+                    // randomness was sent as it is, and rebuilds the note.
+                    let (rseed, rcm) = match output.note().rseed() {
+                        sapling::Rseed::AfterZip212(bytes) => (Some(hex::encode(bytes)), None),
+                        sapling::Rseed::BeforeZip212(rcm) => {
+                            (None, Some(hex::encode(rcm.to_bytes())))
+                        }
                     };
                     if let Some(obj) = notes[note_idx].as_object_mut() {
                         obj.insert("recipient".to_string(), json!(recipient));
                         obj.insert("rseed".to_string(), json!(rseed));
+                        if let Some(rcm) = rcm {
+                            obj.insert("rcm".to_string(), json!(rcm));
+                        }
                     }
                 }
                 #[cfg(not(feature = "sapling-spend-build"))]
