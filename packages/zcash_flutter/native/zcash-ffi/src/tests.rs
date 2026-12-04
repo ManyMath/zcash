@@ -3929,6 +3929,87 @@ fn mixed_recipient_ironwood_request(
     )
 }
 
+/// A payment to a transparent address funded by one Ironwood note of
+/// [MIXED_INPUT], with the Ironwood output asked for at `change`.
+#[cfg(feature = "ironwood-tx-build")]
+fn transparent_payment_ironwood_request(quote_only: bool, payment: u64, change: &str) -> String {
+    out_of_pool_payment_ironwood_request(
+        &ironwood_build::test_regtest_transparent_address(),
+        quote_only,
+        payment,
+        change,
+    )
+}
+
+#[cfg(feature = "ironwood-tx-build")]
+fn out_of_pool_payment_ironwood_request(
+    transparent: &str,
+    quote_only: bool,
+    payment: u64,
+    change: &str,
+) -> String {
+    let to = regtest_unified_address();
+    let (ironwood_spend, tree_hex) = ironwood_spend_fixture(MIXED_INPUT, 0x93);
+    format!(
+        r#"{{"ironwood_build_version":1,"network":"regtest","target_height":10,
+                     "ironwood_tree":"{tree}",{quote}{spend},
+                     "outputs":[{{"address":"{transparent}","value_zatoshis":{payment}}}],
+                     "ironwood_output":{{"address":"{to}"{change}}}}}"#,
+        tree = tree_hex,
+        quote = if quote_only {
+            r#""quote_only":true,"#
+        } else {
+            ""
+        },
+        spend = ironwood_spend,
+    )
+}
+
+#[test]
+#[cfg(feature = "ironwood-tx-build")]
+fn a_payment_out_of_the_pool_can_spend_its_notes_exactly() {
+    let quoted = build_ironwood_value(&transparent_payment_ironwood_request(true, 1, ""));
+    assert_eq!(quoted["status"], "ok", "quote failed: {quoted}");
+    let fee = quoted["fee_zatoshis"].as_u64().expect("quoted fee");
+    // ZIP 317: the two actions of the Ironwood bundle and the transparent
+    // output. A Sapling recipient costs the two padded outputs of its bundle.
+    assert_eq!(fee, 15_000);
+    let (sapling, _, _, _) = ironwood_build::test_sapling_note_fixture(
+        &hex::decode(TEST_SEED_HEX).unwrap(),
+        1,
+        [0x91; 32],
+    );
+    let to_sapling =
+        build_ironwood_value(&out_of_pool_payment_ironwood_request(&sapling, true, 1, ""));
+    assert_eq!(to_sapling["status"], "ok", "quote failed: {to_sapling}");
+    assert_eq!(to_sapling["fee_zatoshis"], 20_000);
+
+    let built = build_ironwood_value(&transparent_payment_ironwood_request(
+        false,
+        MIXED_INPUT - fee,
+        r#","value_zatoshis":0"#,
+    ));
+    assert_eq!(built["status"], "ok", "build failed: {built}");
+    assert_eq!(built["fee_zatoshis"], fee, "the quote holds without change");
+    assert_eq!(built["non_ironwood_output_zatoshis"], MIXED_INPUT - fee);
+    assert_eq!(built["ironwood_output_zatoshis"], 0);
+    assert_eq!(built["ironwood"]["outputs"], 0);
+    assert_eq!(built["ironwood"]["spends"], 1);
+    assert_eq!(built["transparent"]["vout"], 1);
+
+    // Nothing to shield is only for a payment that leaves the pool: an
+    // Ironwood payment of zero is still refused.
+    let to = regtest_unified_address();
+    let (ironwood_spend, tree_hex) = ironwood_spend_fixture(MIXED_INPUT, 0x93);
+    let refused = build_ironwood_value(&format!(
+        r#"{{"ironwood_build_version":1,"network":"regtest","target_height":10,
+             "ironwood_tree":"{tree_hex}",{ironwood_spend},
+             "ironwood_output":{{"address":"{to}","value_zatoshis":0}}}}"#,
+    ));
+    assert_eq!(refused["status"], "error", "{refused}");
+    assert_eq!(refused["category"], "invalid_request", "{refused}");
+}
+
 #[test]
 #[cfg(feature = "ironwood-tx-build")]
 fn ironwood_change_is_not_reported_as_a_mixed_recipient_payment() {

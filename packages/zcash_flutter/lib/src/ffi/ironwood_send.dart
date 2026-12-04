@@ -415,13 +415,6 @@ IronwoodPreparedPayment prepareNativeIronwoodPayment({
         )
         .feeZatoshis,
   );
-  if (output.actualOutputPool != ProposalOutputPool.ironwood &&
-      plan.changeZatoshis <= 0) {
-    throw StateError(
-      'the native builder requires a positive Ironwood change output for a '
-      'non-Ironwood destination; select a larger note or rebuild after funding',
-    );
-  }
   final paysIronwood = output.actualOutputPool == ProposalOutputPool.ironwood;
   final transaction = native.build(
     IronwoodPaymentNativeRequest(
@@ -589,14 +582,14 @@ IronwoodPreparedPayments prepareNativeIronwoodPayments({
     maxNotes: maxNotes,
     feeForSpends: feeFor,
   );
-  if (ironwoodPayments.isEmpty && plan.changeZatoshis <= 0) {
-    throw StateError(
-      'a non-Ironwood-only batch requires positive Ironwood change',
-    );
-  }
   final buildRequest = requestFor(
     plan.notes,
-    changeZatoshis: plan.changeZatoshis > 0 ? plan.changeZatoshis : null,
+    // Payments that all leave the pool and spend their notes exactly have
+    // no change: the builder is then asked for an Ironwood output of zero,
+    // which it leaves out.
+    changeZatoshis: plan.changeZatoshis > 0 || ironwoodPayments.isEmpty
+        ? plan.changeZatoshis
+        : null,
   );
   final finalQuote = native.quote(buildRequest);
   if (finalQuote.feeZatoshis != plan.feeZatoshis ||

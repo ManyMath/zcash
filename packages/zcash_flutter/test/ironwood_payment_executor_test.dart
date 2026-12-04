@@ -94,8 +94,10 @@ class _Backend implements IronwoodPaymentBackend {
       saplingOutputs: sapling.isEmpty && request.saplingSpends.isEmpty ? 0 : 2,
       ironwoodActions: 1,
       ironwoodSpends: request.ironwoodSpends.length,
+      // As the native builder does, leave out an Ironwood output asked for
+      // with a value of zero.
       ironwoodOutputs:
-          1 +
+          (request.ironwoodOutput.valueZatoshis == 0 ? 0 : 1) +
           request.additionalIronwoodOutputs.length +
           (request.ironwoodChangeZatoshis == null ? 0 : 1),
       ironwoodChangeOutputs: request.ironwoodChangeZatoshis == null ? 0 : 1,
@@ -194,9 +196,13 @@ ZcashAddressMetadata _metadata(ZcashAddressReceiverType type) =>
 
 ProposalOutput _directOutput(
   String address,
-  ZcashAddressReceiverType receiver,
-) => resolveProposalOutput(
-  recipient: ProposalRecipient(address: address, amountZatoshis: 50000),
+  ZcashAddressReceiverType receiver, {
+  int amountZatoshis = 50000,
+}) => resolveProposalOutput(
+  recipient: ProposalRecipient(
+    address: address,
+    amountZatoshis: amountZatoshis,
+  ),
   address: _metadata(receiver),
   network: ZcashAddressNetwork.regtest,
   targetHeight: 301,
@@ -660,6 +666,49 @@ void main() {
             prepared.plan.feeZatoshis +
             prepared.plan.changeZatoshis,
       );
+    });
+
+    test('pays a whole note to ${destination.name} with no change', () {
+      final backend = _Backend();
+      final prepared = prepareNativeIronwoodPayment(
+        scan: _scan(),
+        // The note of 100000 less the fee of 10000.
+        output: _directOutput(
+          destination.address,
+          destination.receiver,
+          amountZatoshis: 90000,
+        ),
+        ironwoodChangeAddress: 'uregtest1-wallet-change',
+        targetHeight: 301,
+        expiryHeight: 340,
+        network: ZcashNetwork.regtest,
+        backend: backend,
+      );
+
+      expect(prepared.plan.changeZatoshis, 0);
+      expect(backend.builds.single.outputs.single.valueZatoshis, 90000);
+      // An Ironwood output of zero is one the builder leaves out.
+      expect(backend.builds.single.ironwoodOutput.valueZatoshis, 0);
+      expect(backend.builds.single.ironwoodChangeZatoshis, isNull);
+      expect(prepared.transaction.ironwoodOutputs, 0);
+
+      final batch = prepareNativeIronwoodPayments(
+        scan: _scan(),
+        outputs: [
+          _directOutput(
+            destination.address,
+            destination.receiver,
+            amountZatoshis: 90000,
+          ),
+        ],
+        ironwoodChangeAddress: 'uregtest1-wallet-change',
+        targetHeight: 301,
+        expiryHeight: 340,
+        network: ZcashNetwork.regtest,
+        backend: _Backend(),
+      );
+      expect(batch.plan.changeZatoshis, 0);
+      expect(batch.transaction.ironwoodOutputs, 0);
     });
   }
 

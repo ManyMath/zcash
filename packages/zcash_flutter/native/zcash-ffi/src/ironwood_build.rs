@@ -883,10 +883,12 @@ fn build_for_params<P: Parameters + Copy>(
     }
 }
 
+/// `ironwood_value` is the value of the first Ironwood output, or `None`
+/// for a payment out of the pool that has no change to shield.
 fn populate<P: Parameters + Copy>(
     params: P,
     req: &ParsedRequest,
-    ironwood_value: Zatoshis,
+    ironwood_value: Option<Zatoshis>,
 ) -> Result<PopulatedBuilder<P>, BuildError> {
     let sapling = decode_sapling_spends(params, req)?;
     let orchard = decode_orchard_spends(params, req)?;
@@ -1017,15 +1019,17 @@ fn populate<P: Parameters + Copy>(
         }
     }
 
-    let recipient = ironwood_recipient(&params, &builder, req, &req.ironwood_output)?;
-    builder
-        .add_ironwood_output::<std::convert::Infallible>(
-            req.ironwood_output.ovk.clone(),
-            recipient,
-            ironwood_value,
-            req.ironwood_output.memo.clone(),
-        )
-        .map_err(|_| err("invalid_output", "could not add the Ironwood output"))?;
+    if let Some(ironwood_value) = ironwood_value {
+        let recipient = ironwood_recipient(&params, &builder, req, &req.ironwood_output)?;
+        builder
+            .add_ironwood_output::<std::convert::Infallible>(
+                req.ironwood_output.ovk.clone(),
+                recipient,
+                ironwood_value,
+                req.ironwood_output.memo.clone(),
+            )
+            .map_err(|_| err("invalid_output", "could not add the Ironwood output"))?;
+    }
     for output in &req.additional_ironwood_outputs {
         let recipient = ironwood_recipient(&params, &builder, req, output)?;
         builder
@@ -1604,7 +1608,16 @@ where
         })
         .ok_or_else(|| err("invalid_request", "total Ironwood output value overflows"))?;
 
-    let (probe, _, _, _) = populate(params, req, Zatoshis::ZERO)?;
+    // A payment to a transparent or Sapling address that spends its notes
+    // exactly leaves nothing to shield: its Ironwood output is asked for
+    // with a value of zero, and is left out.
+    let no_ironwood_output = req.ironwood_output.value == Some(0)
+        && !req.ironwood_spends.is_empty()
+        && !req.outputs.is_empty()
+        && req.additional_ironwood_outputs.is_empty()
+        && ironwood_change_total == 0;
+
+    let (probe, _, _, _) = populate(params, req, (!no_ironwood_output).then_some(Zatoshis::ZERO))?;
     let fee = probe
         .get_fee(fee_rule)
         .map_err(|_| err("fee_failed", "could not compute the transaction fee"))?;
@@ -1646,7 +1659,7 @@ where
             )
         })?,
     };
-    if ironwood_value == 0 {
+    if ironwood_value == 0 && !no_ironwood_output {
         return Err(err(
             "invalid_request",
             "the Ironwood output value must be positive",
@@ -1656,8 +1669,15 @@ where
         .checked_add(additional_ironwood_total)
         .ok_or_else(|| err("invalid_request", "total Ironwood output value overflows"))?;
 
-    let (builder, signing_set, sapling_keys, orchard_keys) =
-        populate(params, req, zatoshis(ironwood_value, "value_zatoshis")?)?;
+    let (builder, signing_set, sapling_keys, orchard_keys) = populate(
+        params,
+        req,
+        if no_ironwood_output {
+            None
+        } else {
+            Some(zatoshis(ironwood_value, "value_zatoshis")?)
+        },
+    )?;
     let rng = match req.rng_seed {
         Some(seed) => BuildRng::Deterministic(Box::new(ChaCha20Rng::from_seed(seed))),
         None => BuildRng::os(),
@@ -1743,7 +1763,9 @@ where
         "ironwood": {
             "spends": req.ironwood_spends.len(),
             "actions": ironwood_actions,
-            "outputs": 1 + req.additional_ironwood_outputs.len() + usize::from(ironwood_change_total > 0),
+            "outputs": usize::from(!no_ironwood_output)
+                + req.additional_ironwood_outputs.len()
+                + usize::from(ironwood_change_total > 0),
             "change_outputs": usize::from(ironwood_change_total > 0),
         },
         "zip318_canonical": !req.orchard_spends.is_empty(),

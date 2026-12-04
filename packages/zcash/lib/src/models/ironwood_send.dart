@@ -538,9 +538,10 @@ class IronwoodPreparedPayments {
     );
     require(
       'Ironwood output count',
-      ironwood.isEmpty
-          ? 1
-          : ironwood.length + (plan.changeZatoshis > 0 ? 1 : 0),
+      // Payments that all leave the pool have the change as their one
+      // Ironwood output, and none when they spend their notes exactly.
+      (ironwood.isEmpty ? 0 : ironwood.length) +
+          (plan.changeZatoshis > 0 ? 1 : 0),
       transaction.ironwoodOutputs,
     );
     return IronwoodPreparedPayments._(plan: plan, transaction: transaction);
