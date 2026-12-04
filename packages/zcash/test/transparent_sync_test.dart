@@ -117,6 +117,56 @@ void main() {
       expect(refresh.unspentOutputs.single.isCoinbase, isFalse);
       state.applyRefresh(refresh);
       expect(state.coinSet.spendableZatoshis, 125000);
+
+      // Two thousand blocks later the output was spent, at block 1500. The
+      // blocks since the last refresh are read a range at a time, and only
+      // the ones the refresh is built from are kept.
+      CompactBlock later(int height) => CompactBlock()
+        ..height = Int64(height)
+        ..hash = _bytes(height % 251);
+      final spending = later(1500)
+        ..time = 1700000000
+        ..vtx.add(
+          CompactTx()
+            ..index = Int64.ONE
+            ..txid = _bytes(0x22)
+            ..fee = 1000
+            ..vin.add(
+              CompactTxIn()
+                ..prevoutTxid = _bytes(0x11)
+                ..prevoutIndex = 0,
+            ),
+        );
+      final ranges = <(int, int)>[];
+      requestedHeights.clear();
+      final second = await fetchTransparentRefresh(
+        state: state,
+        latestBlock: () async => BlockID()..height = Int64(2090),
+        fetchUtxos: (_) async => const [],
+        fetchBlockAtHeight: (height) async {
+          requestedHeights.add(height);
+          return block;
+        },
+        fetchRange: (start, end) async {
+          ranges.add((start, end));
+          return [
+            for (var height = start; height <= end; height++)
+              height == 1500 ? spending : later(height),
+          ];
+        },
+      );
+
+      expect(ranges, [(91, 1090), (1091, 2090)]);
+      expect(requestedHeights, [90]);
+      expect(second.chainHeight, 2090);
+      final spend = second.observedSpends.single;
+      expect(spend.spentHeight, 1500);
+      expect(spend.spentOutpoint, '${'11' * 32}:0');
+      expect(spend.feeZatoshis, 1000);
+      // The hashes of the tip, of the last refresh, and of the spend.
+      expect(second.canonicalBlockHashes.keys.toSet(), {90, 1500, 2090});
+      state.applyRefresh(second);
+      expect(state.coinSet.spendableZatoshis, 0);
     },
   );
 

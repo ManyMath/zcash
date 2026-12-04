@@ -39,7 +39,28 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
       'transparent UTXO snapshot exceeds the configured limit of $maxUtxos',
     );
   }
+  final previousHeight = state.refreshedThroughHeight;
+  // The blocks the refresh is built from: the tip, the block of the refresh
+  // before this one, and the block of each unspent output. Every other block
+  // since that refresh is read for the spends in it and then let go, with
+  // its hash kept if it holds one: after a long pause they are many, and
+  // with their transparent data they are large.
+  final requiredHeights = <int>{
+    chainHeight,
+    ?previousHeight,
+    for (final reply in replies) reply.height.toInt(),
+  };
+  final trackedOutpoints = {
+    for (final output in state.outputs) output.outpoint,
+  };
+  final relevantOutpoints = <String>{
+    ...trackedOutpoints,
+    for (final reply in replies)
+      if (reply.txid.length == 32) '${_hex(reply.txid)}:${reply.index}',
+  };
   final blocks = <int, CompactBlock>{};
+  final passedSpends = <ZcashTransparentSpendObservation>[];
+  final passedHashes = <int, String>{};
 
   void addBlock(CompactBlock block, {required int expectedHeight}) {
     final height = block.height.toInt();
@@ -55,10 +76,16 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
         'lightwalletd returned two canonical hashes for height $height',
       );
     }
-    blocks[height] = block;
+    if (requiredHeights.contains(height)) {
+      blocks[height] = block;
+      return;
+    }
+    final spends = _spendsIn(block, relevantOutpoints);
+    if (spends.isEmpty) return;
+    passedSpends.addAll(spends);
+    passedHashes[height] = spends.first.blockHash;
   }
 
-  final previousHeight = state.refreshedThroughHeight;
   if (previousHeight != null && chainHeight > previousHeight) {
     for (
       var start = previousHeight + 1;
@@ -83,17 +110,12 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
     }
   }
 
-  final requiredHeights = <int>{
-    chainHeight,
-    ?previousHeight,
-    for (final reply in replies) reply.height.toInt(),
-  }.toList()..sort();
-  for (final height in requiredHeights) {
+  for (final height in requiredHeights.toList()..sort()) {
     if (blocks.containsKey(height)) continue;
     addBlock(await fetchBlockAtHeight(height), expectedHeight: height);
   }
 
-  return buildTransparentRefreshFromLightwalletd(
+  final kept = buildTransparentRefreshFromLightwalletd(
     network: state.network,
     accountFingerprint: state.accountFingerprint,
     queriedAddresses: state.addresses,
@@ -102,8 +124,55 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
       for (final height in (blocks.keys.toList()..sort())) blocks[height]!,
     ],
     replies: replies,
-    trackedOutpoints: {for (final output in state.outputs) output.outpoint},
+    trackedOutpoints: trackedOutpoints,
   );
+  if (passedSpends.isEmpty) return kept;
+  return ZcashTransparentRefresh(
+    network: kept.network,
+    accountFingerprint: kept.accountFingerprint,
+    queriedAddresses: kept.queriedAddresses,
+    chainHeight: kept.chainHeight,
+    chainTipHash: kept.chainTipHash,
+    canonicalBlockHashes: {...passedHashes, ...kept.canonicalBlockHashes},
+    unspentOutputs: kept.unspentOutputs,
+    // In the order of the chain, as when every block was kept.
+    observedSpends: [...passedSpends, ...kept.observedSpends]
+      ..sort((a, b) => a.spentHeight.compareTo(b.spentHeight)),
+  );
+}
+
+/// The spends of [relevantOutpoints] in [block].
+List<ZcashTransparentSpendObservation> _spendsIn(
+  CompactBlock block,
+  Set<String> relevantOutpoints,
+) {
+  final spends = <ZcashTransparentSpendObservation>[];
+  final height = block.height.toInt();
+  String? blockHash;
+  for (final transaction in block.vtx) {
+    if (transaction.vin.isEmpty) continue;
+    String? spendingTxid;
+    for (final input in transaction.vin) {
+      final outpoint =
+          '${_hex32(input.prevoutTxid, 'transparent prevout txid')}:'
+          '${input.prevoutIndex}';
+      if (!relevantOutpoints.contains(outpoint)) continue;
+      spends.add(
+        ZcashTransparentSpendObservation(
+          spentOutpoint: outpoint,
+          spendingProtocolTxid: spendingTxid ??= _hex32(
+            transaction.txid,
+            'transparent spending txid',
+          ),
+          spentHeight: height,
+          blockHash: blockHash ??= _hex32(block.hash, 'compact block hash'),
+          blockTime: block.hasTime() && block.time > 0 ? block.time : null,
+          feeZatoshis: transaction.hasFee() ? transaction.fee : null,
+        ),
+      );
+    }
+  }
+  return spends;
 }
 
 Future<ZcashTransparentRefresh> fetchTransparentRefreshFromLightwalletd({
@@ -241,34 +310,9 @@ ZcashTransparentRefresh buildTransparentRefreshFromLightwalletd({
     relevantOutpoints.add(observation.outpoint);
   }
 
-  final spends = <ZcashTransparentSpendObservation>[];
-  for (final block in blocks) {
-    final height = block.height.toInt();
-    final blockHash = canonicalHashes[height]!;
-    for (final transaction in block.vtx) {
-      if (transaction.vin.isEmpty) continue;
-      final spendingTxid = _hex32(
-        transaction.txid,
-        'transparent spending txid',
-      );
-      for (final input in transaction.vin) {
-        final outpoint =
-            '${_hex32(input.prevoutTxid, 'transparent prevout txid')}:'
-            '${input.prevoutIndex}';
-        if (!relevantOutpoints.contains(outpoint)) continue;
-        spends.add(
-          ZcashTransparentSpendObservation(
-            spentOutpoint: outpoint,
-            spendingProtocolTxid: spendingTxid,
-            spentHeight: height,
-            blockHash: blockHash,
-            blockTime: block.hasTime() && block.time > 0 ? block.time : null,
-            feeZatoshis: transaction.hasFee() ? transaction.fee : null,
-          ),
-        );
-      }
-    }
-  }
+  final spends = <ZcashTransparentSpendObservation>[
+    for (final block in blocks) ..._spendsIn(block, relevantOutpoints),
+  ];
 
   return ZcashTransparentRefresh(
     network: network,
