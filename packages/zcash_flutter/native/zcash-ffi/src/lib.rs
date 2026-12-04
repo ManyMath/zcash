@@ -470,12 +470,71 @@ fn parse_watched_nullifiers(payload: &Value) -> Result<WatchedNullifiers, Scanne
 ))]
 type PoolWitnessCollectors = (Vec<[u8; 32]>, Vec<([u8; 32], usize)>);
 
+/// The witnesses of the notes a scan found, by note index, the witnesses it
+/// was given to advance, by their caller's id, and the root of the tree
+/// after the last block.
 #[cfg(any(
     feature = "sapling-spend-build",
     feature = "orchard-note-discovery",
     feature = "ironwood-note-discovery"
 ))]
-type WitnessExport = (Vec<(usize, String)>, Option<String>);
+type WitnessExport = (Vec<(usize, String)>, Vec<(String, String)>, Option<String>);
+
+/// The `tracked_witnesses` of one pool: witnesses from an earlier scan, each
+/// with an id that means something to the caller only. A scan appends its
+/// commitments to them, so that a range can be scanned in pieces.
+fn parse_tracked_witnesses(
+    payload: &Value,
+    pool: &str,
+) -> Result<Vec<(String, String)>, ScannerError> {
+    fn invalid(message: &str) -> ScannerError {
+        ScannerError::new("invalid_tracked_witnesses", message)
+    }
+
+    let value = match payload.get("tracked_witnesses") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(value) => value,
+    };
+    let pools = value
+        .as_object()
+        .ok_or_else(|| invalid("tracked_witnesses must be an object keyed by pool"))?;
+    if pools.keys().any(|key| !SPEND_POOLS.contains(&key.as_str())) {
+        return Err(invalid(
+            "tracked_witnesses keys must be 'sapling', 'orchard', or 'ironwood'",
+        ));
+    }
+    let list = match pools.get(pool) {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(list) => list
+            .as_array()
+            .ok_or_else(|| invalid("each tracked_witnesses pool must be an array"))?,
+    };
+    let mut tracked = Vec::with_capacity(list.len());
+    for entry in list {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("each tracked witness needs a string id"))?;
+        let witness = entry
+            .get("witness")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("each tracked witness needs a hex witness"))?;
+        if tracked.iter().any(|(existing, _)| existing == id) {
+            return Err(invalid("tracked witness ids must be unique within a pool"));
+        }
+        tracked.push((id.to_string(), witness.to_string()));
+    }
+    Ok(tracked)
+}
+
+fn advanced_witnesses_json(advanced: Vec<(String, String)>) -> Value {
+    Value::Array(
+        advanced
+            .into_iter()
+            .map(|(id, witness)| json!({ "id": id, "witness": witness }))
+            .collect(),
+    )
+}
 
 fn scan_compact_blocks_json(
     net: &Network,
@@ -512,6 +571,19 @@ fn scan_compact_blocks_json(
              ironwood-note-discovery build feature",
         ));
     }
+    let tracked_sapling = parse_tracked_witnesses(&payload, "sapling")?;
+    let tracked_orchard = parse_tracked_witnesses(&payload, "orchard")?;
+    let tracked_ironwood = parse_tracked_witnesses(&payload, "ironwood")?;
+    if (!include_sapling_witnesses && !tracked_sapling.is_empty())
+        || (!include_orchard_witnesses
+            && !(tracked_orchard.is_empty() && tracked_ironwood.is_empty()))
+    {
+        return Err(ScannerError::new(
+            "invalid_tracked_witnesses",
+            "tracked witnesses of a pool need that pool's witness export",
+        ));
+    }
+    let mut advanced_witnesses = serde_json::Map::new();
     let blocks = payload
         .get("blocks")
         .and_then(Value::as_array)
@@ -922,13 +994,18 @@ fn scan_compact_blocks_json(
             }
             None => CommitmentTree::empty(),
         };
-        let (witnesses, anchor) =
-            build_sapling_witnesses(initial_tree, &sapling_cmu_stream, &discovered_sapling)?;
+        let (witnesses, advanced, anchor) = build_sapling_witnesses(
+            initial_tree,
+            &sapling_cmu_stream,
+            &discovered_sapling,
+            &tracked_sapling,
+        )?;
         for (idx, witness_hex) in witnesses {
             if let Some(obj) = notes[idx].as_object_mut() {
                 obj.insert("witness".to_string(), json!(witness_hex));
             }
         }
+        advanced_witnesses.insert("sapling".to_string(), advanced_witnesses_json(advanced));
         anchor.map_or(Value::Null, Value::from)
     } else {
         Value::Null
@@ -942,26 +1019,31 @@ fn scan_compact_blocks_json(
     ))]
     let (orchard_anchor, ironwood_anchor) = if include_orchard_witnesses {
         let mut anchors = Vec::with_capacity(2);
-        for (frontier_field, stream, discovered) in [
+        for (pool, frontier_field, stream, discovered, tracked) in [
             (
+                "orchard",
                 "prior_orchard_frontier",
                 &orchard_cmx_stream,
                 &discovered_orchard,
+                &tracked_orchard,
             ),
             (
+                "ironwood",
                 "prior_ironwood_frontier",
                 &ironwood_cmx_stream,
                 &discovered_ironwood,
+                &tracked_ironwood,
             ),
         ] {
             let prior = payload.get(frontier_field).and_then(Value::as_str);
-            let (witnesses, anchor) =
-                build_orchard_family_witnesses(prior, frontier_field, stream, discovered)?;
+            let (witnesses, advanced, anchor) =
+                build_orchard_family_witnesses(prior, frontier_field, stream, discovered, tracked)?;
             for (idx, witness_hex) in witnesses {
                 if let Some(obj) = notes[idx].as_object_mut() {
                     obj.insert("witness".to_string(), json!(witness_hex));
                 }
             }
+            advanced_witnesses.insert(pool.to_string(), advanced_witnesses_json(advanced));
             anchors.push(anchor.map_or(Value::Null, Value::from));
         }
         let ironwood = anchors.pop().expect("two anchors");
@@ -990,6 +1072,7 @@ fn scan_compact_blocks_json(
         "sapling_anchor": sapling_anchor,
         "orchard_anchor": orchard_anchor,
         "ironwood_anchor": ironwood_anchor,
+        "advanced_witnesses": advanced_witnesses,
     }))
 }
 
@@ -1019,10 +1102,13 @@ fn build_orchard_family_witnesses(
     frontier_field: &str,
     cmx_stream: &[[u8; 32]],
     discovered: &[([u8; 32], usize)],
+    carried: &[(String, String)],
 ) -> Result<WitnessExport, ScannerError> {
     use incrementalmerkletree::witness::IncrementalWitness;
     use orchard::tree::MerkleHashOrchard;
-    use zcash_primitives::merkle_tree::{read_commitment_tree, write_incremental_witness};
+    use zcash_primitives::merkle_tree::{
+        read_commitment_tree, read_incremental_witness, write_incremental_witness,
+    };
 
     const DEPTH: u8 = orchard::NOTE_COMMITMENT_TREE_DEPTH as u8;
     const EMPTY_TREE: [u8; 3] = [0, 0, 0];
@@ -1053,10 +1139,36 @@ fn build_orchard_family_witnesses(
             .map_err(|_| witness_err())?,
     };
 
+    // A witness from an earlier scan continues here only if that scan ended
+    // on the tree this one starts from.
+    let mut advancing: Vec<IncrementalWitness<MerkleHashOrchard, DEPTH>> =
+        Vec::with_capacity(carried.len());
+    for (_, witness_hex) in carried {
+        let witness: IncrementalWitness<MerkleHashOrchard, DEPTH> = hex::decode(witness_hex.trim())
+            .ok()
+            .and_then(|bytes| read_incremental_witness(&bytes[..]).ok())
+            .ok_or_else(|| {
+                ScannerError::new(
+                    "invalid_tracked_witnesses",
+                    "a tracked witness is not a valid note commitment witness",
+                )
+            })?;
+        if witness.root() != tree.root() {
+            return Err(ScannerError::new(
+                "tracked_witness_mismatch",
+                &format!("a tracked witness is not rooted at {frontier_field}"),
+            ));
+        }
+        advancing.push(witness);
+    }
+
     let mut tracked = Vec::with_capacity(discovered.len());
     for cmx in cmx_stream {
         let leaf = Option::<MerkleHashOrchard>::from(MerkleHashOrchard::from_bytes(cmx))
             .ok_or_else(witness_err)?;
+        for witness in advancing.iter_mut() {
+            IncrementalWitness::append(witness, leaf).map_err(|_| witness_err())?;
+        }
         for (_, witness) in tracked.iter_mut() {
             IncrementalWitness::append(witness, leaf).map_err(|_| witness_err())?;
         }
@@ -1081,7 +1193,13 @@ fn build_orchard_family_witnesses(
         write_incremental_witness(witness, &mut buf).map_err(|_| witness_err())?;
         out.push((*idx, hex::encode(buf)));
     }
-    Ok((out, anchor))
+    let mut advanced = Vec::with_capacity(advancing.len());
+    for ((id, _), witness) in carried.iter().zip(&advancing) {
+        let mut buf = Vec::new();
+        write_incremental_witness(witness, &mut buf).map_err(|_| witness_err())?;
+        advanced.push((id.clone(), hex::encode(buf)));
+    }
+    Ok((out, advanced, anchor))
 }
 
 #[cfg(feature = "sapling-spend-build")]
@@ -1089,9 +1207,10 @@ fn build_sapling_witnesses(
     mut tree: sapling::CommitmentTree,
     cmu_stream: &[[u8; 32]],
     discovered: &[([u8; 32], usize)],
+    carried: &[(String, String)],
 ) -> Result<WitnessExport, ScannerError> {
     use sapling::{IncrementalWitness, Node};
-    use zcash_primitives::merkle_tree::write_incremental_witness;
+    use zcash_primitives::merkle_tree::{read_incremental_witness, write_incremental_witness};
 
     fn witness_err() -> ScannerError {
         ScannerError::new(
@@ -1100,10 +1219,35 @@ fn build_sapling_witnesses(
         )
     }
 
+    // A witness from an earlier scan continues here only if that scan ended
+    // on the tree this one starts from.
+    let mut advancing: Vec<IncrementalWitness> = Vec::with_capacity(carried.len());
+    for (_, witness_hex) in carried {
+        let witness: IncrementalWitness = hex::decode(witness_hex.trim())
+            .ok()
+            .and_then(|bytes| read_incremental_witness(&bytes[..]).ok())
+            .ok_or_else(|| {
+                ScannerError::new(
+                    "invalid_tracked_witnesses",
+                    "a tracked witness is not a valid Sapling witness",
+                )
+            })?;
+        if witness.root() != tree.root() {
+            return Err(ScannerError::new(
+                "tracked_witness_mismatch",
+                "a tracked witness is not rooted at prior_sapling_frontier",
+            ));
+        }
+        advancing.push(witness);
+    }
+
     let mut tracked: Vec<(usize, IncrementalWitness)> = Vec::with_capacity(discovered.len());
 
     for cmu in cmu_stream {
         let node = Option::<Node>::from(Node::from_bytes(*cmu)).ok_or_else(witness_err)?;
+        for witness in advancing.iter_mut() {
+            witness.append(node).map_err(|_| witness_err())?;
+        }
         for (_, witness) in tracked.iter_mut() {
             witness.append(node).map_err(|_| witness_err())?;
         }
@@ -1129,7 +1273,13 @@ fn build_sapling_witnesses(
         write_incremental_witness(witness, &mut buf).map_err(|_| witness_err())?;
         out.push((*idx, hex::encode(buf)));
     }
-    Ok((out, anchor))
+    let mut advanced = Vec::with_capacity(advancing.len());
+    for ((id, _), witness) in carried.iter().zip(&advancing) {
+        let mut buf = Vec::new();
+        write_incremental_witness(witness, &mut buf).map_err(|_| witness_err())?;
+        advanced.push((id.clone(), hex::encode(buf)));
+    }
+    Ok((out, advanced, anchor))
 }
 
 fn compact_block_base64(block_value: &Value) -> Option<&str> {

@@ -47,6 +47,7 @@ class ScanInputEnvelope {
     this.priorOrchardFrontier,
     this.priorIronwoodFrontier,
     this.watchedNullifiers,
+    this.trackedWitnesses,
     required Iterable<CompactBlockScanInput> blocks,
   }) : blocks = List<CompactBlockScanInput>.unmodifiable(blocks);
 
@@ -67,6 +68,12 @@ class ScanInputEnvelope {
 
   final ZcashWatchedNullifiers? watchedNullifiers;
 
+  /// Witnesses from the scan of the range that ends where this one starts.
+  /// The scan advances them over its blocks and returns them in
+  /// [ZcashScanResult.advancedWitnesses]. A pool's witnesses need that
+  /// pool's witness export.
+  final ZcashTrackedWitnesses? trackedWitnesses;
+
   final List<CompactBlockScanInput> blocks;
 
   Map<String, Object?> toJson() => {
@@ -80,10 +87,118 @@ class ScanInputEnvelope {
     'prior_ironwood_frontier': ?priorIronwoodFrontier,
     if (watchedNullifiers != null && !watchedNullifiers!.isEmpty)
       'watched_nullifiers': watchedNullifiers!.toJson(),
+    if (trackedWitnesses != null && !trackedWitnesses!.isEmpty)
+      'tracked_witnesses': trackedWitnesses!.toJson(),
     'blocks': blocks.map((block) => block.toJson()).toList(growable: false),
   };
 
   String encode() => jsonEncode(toJson());
+}
+
+/// Note commitment witnesses by pool, each under an id of the caller's
+/// choosing.
+///
+/// A witness is rooted at the tree after the last block of the scan that
+/// made it. A scan of the blocks that follow, given the witness, appends
+/// their commitments to it. So the witnesses of a long range can be had by
+/// scanning it in pieces, without holding all its blocks at once.
+class ZcashTrackedWitnesses {
+  ZcashTrackedWitnesses({
+    Map<String, String> sapling = const {},
+    Map<String, String> orchard = const {},
+    Map<String, String> ironwood = const {},
+  }) : sapling = Map.unmodifiable(sapling),
+       orchard = Map.unmodifiable(orchard),
+       ironwood = Map.unmodifiable(ironwood);
+
+  factory ZcashTrackedWitnesses.forPool(
+    String pool,
+    Map<String, String> witnesses,
+  ) => switch (pool) {
+    'sapling' => ZcashTrackedWitnesses(sapling: witnesses),
+    'orchard' => ZcashTrackedWitnesses(orchard: witnesses),
+    'ironwood' => ZcashTrackedWitnesses(ironwood: witnesses),
+    _ => throw ArgumentError.value(
+      pool,
+      'pool',
+      'must be "sapling", "orchard", or "ironwood"',
+    ),
+  };
+
+  factory ZcashTrackedWitnesses.fromJson(
+    Object? json, {
+    String context = 'scan_compact_blocks',
+  }) {
+    if (json == null) return ZcashTrackedWitnesses();
+    final pools = _asObject(
+      json,
+      field: 'advanced_witnesses',
+      context: context,
+    );
+    Map<String, String> pool(String name) {
+      final list = pools[name];
+      if (list == null) return const {};
+      if (list is! List) {
+        throw StateError('$context returned a malformed advanced_witnesses');
+      }
+      final witnesses = <String, String>{};
+      for (final entry in list) {
+        final object = _asObject(
+          entry,
+          field: 'advanced_witnesses[]',
+          context: context,
+        );
+        final id = object['id'];
+        final witness = object['witness'];
+        if (id is! String ||
+            witness is! String ||
+            witness.isEmpty ||
+            !_isHex(witness) ||
+            witnesses.containsKey(id)) {
+          throw StateError('$context returned a malformed advanced witness');
+        }
+        witnesses[id] = witness;
+      }
+      return witnesses;
+    }
+
+    return ZcashTrackedWitnesses(
+      sapling: pool('sapling'),
+      orchard: pool('orchard'),
+      ironwood: pool('ironwood'),
+    );
+  }
+
+  /// Witness hex by id.
+  final Map<String, String> sapling;
+  final Map<String, String> orchard;
+  final Map<String, String> ironwood;
+
+  bool get isEmpty => sapling.isEmpty && orchard.isEmpty && ironwood.isEmpty;
+
+  Map<String, String> forPoolNamed(String pool) => switch (pool) {
+    'sapling' => sapling,
+    'orchard' => orchard,
+    'ironwood' => ironwood,
+    _ => throw ArgumentError.value(
+      pool,
+      'pool',
+      'must be "sapling", "orchard", or "ironwood"',
+    ),
+  };
+
+  Map<String, Object?> toJson() => {
+    for (final (pool, witnesses) in [
+      ('sapling', sapling),
+      ('orchard', orchard),
+      ('ironwood', ironwood),
+    ])
+      if (witnesses.isNotEmpty)
+        pool: [
+          for (final entry in witnesses.entries)
+            {'id': entry.key, 'witness': entry.value},
+        ],
+  };
 }
 
 String encodeVersionedCompactBlocksForScan({
@@ -96,6 +211,7 @@ String encodeVersionedCompactBlocksForScan({
   String? priorOrchardFrontier,
   String? priorIronwoodFrontier,
   ZcashWatchedNullifiers? watchedNullifiers,
+  ZcashTrackedWitnesses? trackedWitnesses,
 }) => ScanInputEnvelope(
   network: network,
   range: range,
@@ -105,6 +221,7 @@ String encodeVersionedCompactBlocksForScan({
   priorOrchardFrontier: priorOrchardFrontier,
   priorIronwoodFrontier: priorIronwoodFrontier,
   watchedNullifiers: watchedNullifiers,
+  trackedWitnesses: trackedWitnesses,
   blocks: blocks,
 ).encode();
 
@@ -205,6 +322,7 @@ class ZcashScanResult {
     this.saplingAnchor,
     this.orchardAnchor,
     this.ironwoodAnchor,
+    this.advancedWitnesses,
   });
 
   final int scannedBlocks;
@@ -227,6 +345,10 @@ class ZcashScanResult {
   final String? orchardAnchor;
 
   final String? ironwoodAnchor;
+
+  /// The [ScanInputEnvelope.trackedWitnesses] the scan was given, advanced
+  /// over its blocks. Null when the scan reports none.
+  final ZcashTrackedWitnesses? advancedWitnesses;
 
   factory ZcashScanResult.fromRawJson(
     String raw, {
@@ -296,6 +418,12 @@ class ZcashScanResult {
       saplingAnchor: _optionalHex(json, 'sapling_anchor', context: context),
       orchardAnchor: _optionalHex(json, 'orchard_anchor', context: context),
       ironwoodAnchor: _optionalHex(json, 'ironwood_anchor', context: context),
+      advancedWitnesses: json['advanced_witnesses'] == null
+          ? null
+          : ZcashTrackedWitnesses.fromJson(
+              json['advanced_witnesses'],
+              context: context,
+            ),
     );
   }
 }

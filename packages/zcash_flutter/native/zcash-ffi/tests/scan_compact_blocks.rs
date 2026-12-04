@@ -1437,6 +1437,288 @@ fn scan_rejects_malformed_prior_frontier() {
     assert_eq!(out["category"], "invalid_prior_frontier");
 }
 
+/// A range scanned in two pieces, with the witnesses of the first piece
+/// handed to the second, ends on the witnesses of one scan of the range.
+#[cfg(feature = "sapling-spend-build")]
+#[test]
+fn scan_advances_tracked_sapling_witnesses_across_chunks() {
+    use sapling::{CommitmentTree, Node};
+    use zcash_primitives::merkle_tree::write_commitment_tree;
+
+    let ufvk = test_ufvk();
+    let ufvk_str = ufvk.encode(&TestNetwork).unwrap();
+    let sapling_dfvk = ufvk.sapling().expect("test UFVK has Sapling");
+
+    let mut blocks = Vec::new();
+    let mut size = 0u32;
+    for height in 1u8..=3 {
+        let block = fake_compact_block(
+            BlockHeight::from_u32(u32::from(height)),
+            BlockHash([height; 32]),
+            sapling::Nullifier([height; 32]),
+            sapling_dfvk,
+            Zatoshis::from_u64(10_000 * u64::from(height)).unwrap(),
+            false,
+            Some((size, 0)),
+        );
+        let mut block = block;
+        if let Some(previous) = blocks.last() {
+            let previous: &CompactBlock = previous;
+            block.prev_hash = previous.hash.clone();
+        }
+        size += block
+            .vtx
+            .iter()
+            .map(|tx| tx.outputs.len() as u32)
+            .sum::<u32>();
+        blocks.push(block);
+    }
+    let entry = |index: usize| serde_json::json!({"height": index + 1, "data": encode_block(&blocks[index])});
+
+    let whole = scan_json(
+        &ufvk_str,
+        "test",
+        &serde_json::json!({
+            "include_sapling_witnesses": true,
+            "blocks": [entry(0), entry(1), entry(2)]
+        })
+        .to_string(),
+    );
+    assert!(whole.get("error").is_none(), "unexpected error: {whole}");
+    let first_note = whole["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|note| note["height"] == 1)
+        .expect("the note of block 1");
+    // A scan that tracks nothing advances nothing.
+    assert_eq!(
+        whole["advanced_witnesses"]["sapling"],
+        serde_json::json!([])
+    );
+
+    let first = scan_json(
+        &ufvk_str,
+        "test",
+        &serde_json::json!({
+            "include_sapling_witnesses": true,
+            "blocks": [entry(0)]
+        })
+        .to_string(),
+    );
+    assert!(first.get("error").is_none(), "unexpected error: {first}");
+    let early_witness = first["notes"][0]["witness"].as_str().expect("witness");
+    assert_ne!(early_witness, first_note["witness"].as_str().unwrap());
+
+    let mut frontier = CommitmentTree::empty();
+    for tx in &blocks[0].vtx {
+        for out in &tx.outputs {
+            let mut cmu = [0u8; 32];
+            cmu.copy_from_slice(&out.cmu);
+            frontier
+                .append(Option::<Node>::from(Node::from_bytes(cmu)).expect("canonical cmu"))
+                .expect("append");
+        }
+    }
+    let mut frontier_bytes = Vec::new();
+    write_commitment_tree(&frontier, &mut frontier_bytes).expect("serialize frontier");
+    let rest = |tracked: Value, frontier: Option<String>, include: bool| {
+        let mut payload = serde_json::json!({
+            "include_sapling_witnesses": include,
+            "tracked_witnesses": tracked,
+            "blocks": [entry(1), entry(2)]
+        });
+        if let Some(frontier) = frontier {
+            payload["prior_sapling_frontier"] = Value::from(frontier);
+        }
+        scan_json(&ufvk_str, "test", &payload.to_string())
+    };
+    let tracked =
+        serde_json::json!({"sapling": [{"id": "the first note", "witness": early_witness}]});
+
+    let second = rest(tracked.clone(), Some(hex::encode(&frontier_bytes)), true);
+    assert!(second.get("error").is_none(), "unexpected error: {second}");
+    assert_eq!(second["sapling_anchor"], whole["sapling_anchor"]);
+    assert_eq!(
+        second["advanced_witnesses"]["sapling"],
+        serde_json::json!([{"id": "the first note", "witness": first_note["witness"]}]),
+    );
+
+    // The witness continues only from the tree it ended on.
+    let elsewhere = rest(tracked.clone(), None, true);
+    assert_eq!(elsewhere["category"], "tracked_witness_mismatch");
+    // It needs the pool's witness export.
+    let unexported = rest(tracked, Some(hex::encode(&frontier_bytes)), false);
+    assert_eq!(unexported["category"], "invalid_tracked_witnesses");
+    for malformed in [
+        serde_json::json!([]),
+        serde_json::json!({"sprout": []}),
+        serde_json::json!({"sapling": [{"id": "a"}]}),
+        serde_json::json!({"sapling": [{"id": "a", "witness": "zz"}]}),
+        serde_json::json!({"sapling": [
+            {"id": "a", "witness": early_witness},
+            {"id": "a", "witness": early_witness}
+        ]}),
+    ] {
+        let out = rest(malformed.clone(), Some(hex::encode(&frontier_bytes)), true);
+        assert_eq!(
+            out["category"], "invalid_tracked_witnesses",
+            "{malformed} gave {out}"
+        );
+    }
+}
+
+/// As for Sapling, for the Orchard and Ironwood trees, which a scan walks
+/// separately.
+#[cfg(all(
+    feature = "ironwood-note-discovery",
+    feature = "orchard-note-discovery"
+))]
+#[test]
+fn scan_advances_tracked_orchard_family_witnesses_across_chunks() {
+    use orchard::tree::MerkleHashOrchard;
+    use zcash_primitives::merkle_tree::{read_commitment_tree, write_commitment_tree};
+
+    const DEPTH: u8 = orchard::NOTE_COMMITMENT_TREE_DEPTH as u8;
+
+    let ufvk = test_ufvk();
+    let ufvk_str = ufvk.encode(&TestNetwork).unwrap();
+    let sapling_dfvk = ufvk.sapling().expect("test UFVK has Sapling");
+
+    let mut blocks = Vec::new();
+    let mut size = 0u32;
+    for height in 1u8..=3 {
+        let mut block = fake_compact_block(
+            BlockHeight::from_u32(u32::from(height)),
+            BlockHash([height; 32]),
+            sapling::Nullifier([height; 32]),
+            sapling_dfvk,
+            Zatoshis::from_u64(1_000).unwrap(),
+            false,
+            // Each earlier block added one Orchard and one Ironwood action.
+            Some((size, u32::from(height) - 1)),
+        );
+        if let Some(meta) = block.chain_metadata.as_mut() {
+            meta.ironwood_commitment_tree_size = u32::from(height) - 1;
+        }
+        if let Some(previous) = blocks.last() {
+            let previous: &CompactBlock = previous;
+            block.prev_hash = previous.hash.clone();
+        }
+        size += block
+            .vtx
+            .iter()
+            .map(|tx| tx.outputs.len() as u32)
+            .sum::<u32>();
+        push_discoverable_orchard_action(&mut block, &ufvk, 20_000 + u64::from(height));
+        push_discoverable_ironwood_action(&mut block, &ufvk, 30_000 + u64::from(height));
+        blocks.push(block);
+    }
+    let entry = |index: usize| serde_json::json!({"height": index + 1, "data": encode_block(&blocks[index])});
+    let frontier_after_first = |ironwood: bool| {
+        let mut tree = read_commitment_tree::<MerkleHashOrchard, _, DEPTH>(&[0u8, 0, 0][..])
+            .expect("empty tree");
+        for tx in &blocks[0].vtx {
+            let actions = if ironwood {
+                &tx.ironwood_actions
+            } else {
+                &tx.actions
+            };
+            for action in actions {
+                let mut cmx = [0u8; 32];
+                cmx.copy_from_slice(&action.cmx);
+                tree.append(
+                    Option::<MerkleHashOrchard>::from(MerkleHashOrchard::from_bytes(&cmx))
+                        .expect("canonical cmx"),
+                )
+                .expect("append");
+            }
+        }
+        let mut bytes = Vec::new();
+        write_commitment_tree(&tree, &mut bytes).expect("serialize frontier");
+        hex::encode(bytes)
+    };
+
+    let whole = scan_json(
+        &ufvk_str,
+        "test",
+        &serde_json::json!({
+            "include_orchard_witnesses": true,
+            "blocks": [entry(0), entry(1), entry(2)]
+        })
+        .to_string(),
+    );
+    assert!(whole.get("error").is_none(), "unexpected error: {whole}");
+    let first = scan_json(
+        &ufvk_str,
+        "test",
+        &serde_json::json!({
+            "include_orchard_witnesses": true,
+            "blocks": [entry(0)]
+        })
+        .to_string(),
+    );
+    assert!(first.get("error").is_none(), "unexpected error: {first}");
+    let witness_of = |scan: &Value, pool: &str| {
+        scan["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|note| note["pool"] == pool && note["height"] == 1)
+            .unwrap_or_else(|| panic!("the {pool} note of block 1"))["witness"]
+            .as_str()
+            .expect("witness")
+            .to_string()
+    };
+
+    let second = scan_json(
+        &ufvk_str,
+        "test",
+        &serde_json::json!({
+            "include_orchard_witnesses": true,
+            "prior_orchard_frontier": frontier_after_first(false),
+            "prior_ironwood_frontier": frontier_after_first(true),
+            "tracked_witnesses": {
+                "orchard": [{"id": "o", "witness": witness_of(&first, "orchard")}],
+                "ironwood": [{"id": "i", "witness": witness_of(&first, "ironwood")}]
+            },
+            "blocks": [entry(1), entry(2)]
+        })
+        .to_string(),
+    );
+    assert!(second.get("error").is_none(), "unexpected error: {second}");
+    assert_eq!(second["orchard_anchor"], whole["orchard_anchor"]);
+    assert_eq!(second["ironwood_anchor"], whole["ironwood_anchor"]);
+    assert_eq!(
+        second["advanced_witnesses"],
+        serde_json::json!({
+            "orchard": [{"id": "o", "witness": witness_of(&whole, "orchard")}],
+            "ironwood": [{"id": "i", "witness": witness_of(&whole, "ironwood")}]
+        }),
+    );
+    assert_ne!(
+        witness_of(&first, "ironwood"),
+        witness_of(&whole, "ironwood")
+    );
+
+    // An Ironwood witness does not continue from the Orchard tree.
+    let crossed = scan_json(
+        &ufvk_str,
+        "test",
+        &serde_json::json!({
+            "include_orchard_witnesses": true,
+            "prior_orchard_frontier": frontier_after_first(false),
+            "prior_ironwood_frontier": frontier_after_first(true),
+            "tracked_witnesses": {
+                "orchard": [{"id": "i", "witness": witness_of(&first, "ironwood")}]
+            },
+            "blocks": [entry(1), entry(2)]
+        })
+        .to_string(),
+    );
+    assert_eq!(crossed["category"], "tracked_witness_mismatch");
+}
+
 #[cfg(feature = "sapling-spend-build")]
 fn build_json(request: &str) -> Value {
     let request = cstr(request);

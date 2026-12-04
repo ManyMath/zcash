@@ -414,6 +414,7 @@ class ZcashLightwalletdSyncCursor {
     bool includeSaplingWitnesses = false,
     bool includeOrchardWitnesses = false,
     ZcashWatchedNullifiers? watchedNullifiers,
+    ZcashTrackedWitnesses? trackedWitnesses,
   }) {
     final range = _requireContinuation(source);
     return ScanInputEnvelope(
@@ -425,6 +426,7 @@ class ZcashLightwalletdSyncCursor {
       priorOrchardFrontier: priorOrchardFrontier,
       priorIronwoodFrontier: priorIronwoodFrontier,
       watchedNullifiers: watchedNullifiers,
+      trackedWitnesses: trackedWitnesses,
       blocks: source.toScanInputs(),
     );
   }
