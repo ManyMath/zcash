@@ -75,6 +75,97 @@ void main() {
     });
   });
 
+  group('LightwalletdClient through a SOCKS5 proxy', () {
+    late Server server;
+    late _FakeSocks5 proxy;
+    LightwalletdClient? client;
+
+    setUp(() async {
+      server = Server.create(
+        services: [
+          _FakeStreamer(
+            lightdInfo: LightdInfo()..chainName = 'main',
+            blocks: [
+              for (var height = 1; height <= 3; height++)
+                CompactBlock()..height = Int64(height),
+            ],
+          ),
+        ],
+      );
+      await server.serve(address: InternetAddress.loopbackIPv4, port: 0);
+    });
+
+    tearDown(() async {
+      await client?.close();
+      await proxy.close();
+      await server.shutdown();
+    });
+
+    LightwalletdClient through(_FakeSocks5 started) =>
+        client = LightwalletdClient(
+          // A name only the proxy can resolve.
+          host: 'lightwalletd.invalid',
+          port: 9067,
+          useTls: false,
+          socksProxy: Socks5Proxy(
+            host: InternetAddress.loopbackIPv4,
+            port: started.port,
+          ),
+        );
+
+    test('asks the proxy for the host by name and talks through it', () async {
+      proxy = await _FakeSocks5.start(target: server.port!);
+      final client = through(proxy);
+
+      expect((await client.getInfo()).chainName, 'main');
+      final range = BlockRange()
+        ..start = (BlockID()..height = Int64(1))
+        ..end = (BlockID()..height = Int64(3));
+      expect(
+        [
+          await for (final block in client.getBlockRange(range))
+            block.height.toInt(),
+        ],
+        [1, 2, 3],
+      );
+      expect(proxy.requests, [('lightwalletd.invalid', 9067)]);
+    });
+
+    test('fails the call when the proxy refuses the connection', () async {
+      proxy = await _FakeSocks5.start(target: server.port!, reply: 5);
+      final client = through(proxy);
+
+      await expectLater(
+        client.getInfo(),
+        throwsA(
+          isA<GrpcError>().having(
+            (error) => error.message,
+            'message',
+            contains('connection refused'),
+          ),
+        ),
+      );
+      expect(proxy.requests, isNotEmpty);
+    });
+
+    test('fails the call when the proxy wants authentication', () async {
+      proxy = await _FakeSocks5.start(target: server.port!, method: 2);
+      final client = through(proxy);
+
+      await expectLater(
+        client.getInfo(),
+        throwsA(
+          isA<GrpcError>().having(
+            (error) => error.message,
+            'message',
+            contains('without authentication'),
+          ),
+        ),
+      );
+      expect(proxy.requests, isEmpty);
+    });
+  });
+
   group('LightwalletdClient Orchard parsed-only fields', () {
     setUp(
       () => _startServer(
@@ -725,4 +816,97 @@ class _FakeStreamer extends CompactTxStreamerServiceBase {
   @override
   Future<PingResponse> ping(ServiceCall call, lwd.Duration request) async =>
       PingResponse();
+}
+
+/// A SOCKS5 proxy that forwards every connection to the local port
+/// [target], whatever host it is asked for, and records what it was asked.
+class _FakeSocks5 {
+  _FakeSocks5._(this._server, this.target, this.reply, this.method);
+
+  static Future<_FakeSocks5> start({
+    required int target,
+    int reply = 0,
+    int method = 0,
+  }) async {
+    final proxy = _FakeSocks5._(
+      await ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
+      target,
+      reply,
+      method,
+    );
+    proxy._server.listen(proxy._serve);
+    return proxy;
+  }
+
+  final ServerSocket _server;
+  final int target;
+
+  /// The reply code to a CONNECT: 0 grants it.
+  final int reply;
+
+  /// The authentication method chosen: 0 is none.
+  final int method;
+  final requests = <(String, int)>[];
+  final _sockets = <Socket>[];
+
+  int get port => _server.port;
+
+  Future<void> close() async {
+    await _server.close();
+    for (final socket in _sockets) {
+      socket.destroy();
+    }
+  }
+
+  void _serve(Socket client) {
+    _sockets.add(client);
+    final buffer = BytesBuilder();
+    Socket? upstream;
+    var greeted = false;
+    var connecting = false;
+    client.listen((data) async {
+      if (upstream case final upstream?) {
+        upstream.add(data);
+        return;
+      }
+      buffer.add(data);
+      if (connecting) return;
+      if (!greeted) {
+        if (buffer.length < 3) return;
+        final greeting = buffer.takeBytes();
+        expect(greeting.sublist(0, 3), [5, 1, 0]);
+        buffer.add(greeting.sublist(3));
+        greeted = true;
+        client.add([5, method]);
+        if (method != 0) return;
+      }
+      final bytes = buffer.toBytes();
+      if (bytes.length < 5 || bytes.length < 7 + bytes[4]) return;
+      expect(bytes.sublist(0, 4), [5, 1, 0, 3]);
+      final end = 5 + bytes[4];
+      requests.add((
+        String.fromCharCodes(bytes.sublist(5, end)),
+        bytes[end] << 8 | bytes[end + 1],
+      ));
+      if (reply != 0) {
+        client.add([5, reply, 0, 1, 0, 0, 0, 0, 0, 0]);
+        await client.close();
+        return;
+      }
+      connecting = true;
+      final connected = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        target,
+      );
+      _sockets.add(connected);
+      // The bound address as a host name, sent a byte at a time.
+      for (final byte in [5, 0, 0, 3, 5, ...'bound'.codeUnits, 0x12, 0x34]) {
+        client.add([byte]);
+        await client.flush();
+      }
+      connected.add(buffer.takeBytes().sublist(end + 2));
+      connected.listen(client.add, onDone: client.destroy);
+      upstream = connected;
+    }, onError: (_) {});
+  }
 }

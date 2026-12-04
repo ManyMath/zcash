@@ -6,11 +6,13 @@ import 'package:grpc/grpc.dart';
 import 'grpc/service.pbgrpc.dart' hide Duration;
 import 'grpc/compact_formats.pb.dart';
 import 'models/spend_material.dart' show ZcashSubtreeRoot;
+import 'socks5_transport.dart';
 
 export 'grpc/compact_formats.pb.dart';
 export 'grpc/compact_formats.pbenum.dart';
 export 'grpc/service.pb.dart' hide TreeState, Duration;
 export 'grpc/service.pbenum.dart';
+export 'socks5_transport.dart' show Socks5Exception, Socks5Proxy;
 
 class LightwalletdClientException implements Exception {
   final String message;
@@ -38,23 +40,26 @@ class LightwalletdClientException implements Exception {
 }
 
 class LightwalletdClient {
-  final ClientChannel? _channel;
+  final Future<void> Function()? _shutdown;
   final CompactTxStreamerClient _stub;
   final Duration rpcTimeout;
 
   LightwalletdClient._({
-    ClientChannel? channel,
+    Future<void> Function()? shutdown,
     required CompactTxStreamerClient stub,
     required this.rpcTimeout,
-  }) : _channel = channel,
+  }) : _shutdown = shutdown,
        _stub = stub;
 
+  /// With [socksProxy], the connection is made through that SOCKS5 proxy,
+  /// which also resolves [host]: Tor's, for instance.
   factory LightwalletdClient({
     String host = 'localhost',
     int port = 9067,
     bool useTls = true,
     ChannelCredentials? credentials,
     Duration rpcTimeout = const Duration(seconds: 30),
+    Socks5Proxy? socksProxy,
   }) {
     if (rpcTimeout <= Duration.zero) {
       throw ArgumentError.value(rpcTimeout, 'rpcTimeout', 'must be positive');
@@ -64,13 +69,20 @@ class LightwalletdClient {
         (useTls
             ? const ChannelCredentials.secure()
             : const ChannelCredentials.insecure());
-    final channel = ClientChannel(
-      host,
-      port: port,
-      options: ChannelOptions(credentials: creds),
-    );
+    final options = ChannelOptions(credentials: creds);
+    final channel = socksProxy == null
+        ? ClientChannel(host, port: port, options: options)
+        : ClientTransportConnectorChannel(
+            Socks5TransportConnector(
+              proxy: socksProxy,
+              host: host,
+              port: port,
+              options: options,
+            ),
+            options: options,
+          );
     return LightwalletdClient._(
-      channel: channel,
+      shutdown: channel.shutdown,
       stub: CompactTxStreamerClient(channel),
       rpcTimeout: rpcTimeout,
     );
@@ -239,7 +251,7 @@ class LightwalletdClient {
     ];
   }
 
-  Future<void> close() async => _channel?.shutdown();
+  Future<void> close() async => _shutdown?.call();
 }
 
 String _validateHeightRange(BlockRange range, {required String method}) {
