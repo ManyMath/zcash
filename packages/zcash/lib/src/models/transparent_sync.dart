@@ -41,10 +41,14 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
   }
   final previousHeight = state.refreshedThroughHeight;
   // The blocks the refresh is built from: the tip, the block of the refresh
-  // before this one, and the block of each unspent output. Every other block
-  // since that refresh is read for the spends in it and then let go, with
-  // its hash kept if it holds one: after a long pause they are many, and
-  // with their transparent data they are large.
+  // before this one, and the block of each unspent output. The blocks since
+  // that refresh are read only for the spends of the outputs it saw unspent
+  // and that the node no longer has, and only until each is found: after a
+  // long pause they are many, and with their transparent data they are
+  // large. A block read for them is let go, with its hash kept if it holds
+  // one. An output that is still unspent was spent in none of them, and
+  // one that was received and spent since is in the history the wallet
+  // reads by address.
   final requiredHeights = <int>{
     chainHeight,
     ?previousHeight,
@@ -53,11 +57,17 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
   final trackedOutpoints = {
     for (final output in state.outputs) output.outpoint,
   };
-  final relevantOutpoints = <String>{
-    ...trackedOutpoints,
+  final unspentAtTip = {
     for (final reply in replies)
       if (reply.txid.length == 32) '${_hex(reply.txid)}:${reply.index}',
   };
+  final relevantOutpoints = <String>{
+    for (final output in state.outputs)
+      if (output.spendState == ZcashTransparentSpendState.unspent &&
+          !unspentAtTip.contains(output.outpoint))
+        output.outpoint,
+  };
+  final foundSpends = <String>{};
   final blocks = <int, CompactBlock>{};
   final passedSpends = <ZcashTransparentSpendObservation>[];
   final passedHashes = <int, String>{};
@@ -86,10 +96,18 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
     passedHashes[height] = spends.first.blockHash;
   }
 
-  if (previousHeight != null && chainHeight > previousHeight) {
+  void noteSpends(CompactBlock block) {
+    for (final spend in _spendsIn(block, relevantOutpoints)) {
+      foundSpends.add(spend.spentOutpoint);
+    }
+  }
+
+  if (previousHeight != null &&
+      chainHeight > previousHeight &&
+      relevantOutpoints.isNotEmpty) {
     for (
       var start = previousHeight + 1;
-      start <= chainHeight;
+      start <= chainHeight && foundSpends.length < relevantOutpoints.length;
       start += maxRangeSize
     ) {
       final end = start + maxRangeSize - 1 < chainHeight
@@ -106,6 +124,7 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
           );
         }
         addBlock(block, expectedHeight: height);
+        noteSpends(block);
       }
     }
   }

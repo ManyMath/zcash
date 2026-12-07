@@ -118,9 +118,10 @@ void main() {
       state.applyRefresh(refresh);
       expect(state.coinSet.spendableZatoshis, 125000);
 
-      // Two thousand blocks later the output was spent, at block 1500. The
-      // blocks since the last refresh are read a range at a time, and only
-      // the ones the refresh is built from are kept.
+      // Three thousand blocks later the output was spent, at block 1500.
+      // The blocks since the last refresh are read a range at a time until
+      // its spend is found, and only the ones the refresh is built from are
+      // kept.
       CompactBlock later(int height) => CompactBlock()
         ..height = Int64(height)
         ..hash = _bytes(height % 251);
@@ -141,11 +142,11 @@ void main() {
       requestedHeights.clear();
       final second = await fetchTransparentRefresh(
         state: state,
-        latestBlock: () async => BlockID()..height = Int64(2090),
+        latestBlock: () async => BlockID()..height = Int64(3090),
         fetchUtxos: (_) async => const [],
         fetchBlockAtHeight: (height) async {
           requestedHeights.add(height);
-          return block;
+          return height == 90 ? block : later(height);
         },
         fetchRange: (start, end) async {
           ranges.add((start, end));
@@ -156,17 +157,42 @@ void main() {
         },
       );
 
+      // The range after the spend is not read: the tip is read alone.
       expect(ranges, [(91, 1090), (1091, 2090)]);
-      expect(requestedHeights, [90]);
-      expect(second.chainHeight, 2090);
+      expect(requestedHeights, [90, 3090]);
+      expect(second.chainHeight, 3090);
       final spend = second.observedSpends.single;
       expect(spend.spentHeight, 1500);
       expect(spend.spentOutpoint, '${'11' * 32}:0');
       expect(spend.feeZatoshis, 1000);
       // The hashes of the tip, of the last refresh, and of the spend.
-      expect(second.canonicalBlockHashes.keys.toSet(), {90, 1500, 2090});
+      expect(second.canonicalBlockHashes.keys.toSet(), {90, 1500, 3090});
       state.applyRefresh(second);
       expect(state.coinSet.spendableZatoshis, 0);
+
+      // With no output that the node no longer has, the blocks since the
+      // last refresh are not read at all.
+      ranges.clear();
+      requestedHeights.clear();
+      final third = await fetchTransparentRefresh(
+        state: state,
+        latestBlock: () async => BlockID()..height = Int64(9000),
+        fetchUtxos: (_) async => const [],
+        fetchBlockAtHeight: (height) async {
+          requestedHeights.add(height);
+          return later(height);
+        },
+        fetchRange: (start, end) async {
+          ranges.add((start, end));
+          return [
+            for (var height = start; height <= end; height++) later(height),
+          ];
+        },
+      );
+      expect(ranges, isEmpty);
+      expect(requestedHeights, [3090, 9000]);
+      state.applyRefresh(third);
+      expect(state.refreshedThroughHeight, 9000);
     },
   );
 
