@@ -208,14 +208,12 @@ class ZcashChainSync {
     ZcashScanResult result;
     try {
       result = await scan(envelope);
-    } catch (error) {
+    } catch (_) {
       // The scan checks a carried witness against the tree it continues
-      // from. Without them, the blocks are scanned as any others.
-      if (tracked == null ||
-          !('$error'.contains('tracked witness') ||
-              '$error'.contains('tracked_witness'))) {
-        rethrow;
-      }
+      // from, and makes the witnesses as it goes. A scan that fails with
+      // them is run again without, as the blocks were scanned before they
+      // were carried: an error of its own fails the sync then.
+      if (tracked == null) rethrow;
       witnessing!.refused();
       tracked = null;
       envelope = envelopeFor(null);

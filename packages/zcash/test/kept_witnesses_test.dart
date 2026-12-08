@@ -418,6 +418,14 @@ void main() {
     expect(refusing.cursor.nextHeight, 201);
     expect(refusing.witnessedThrough, isNull);
     expect(refusing.ironwood.notes.single.witness, isNull);
+
+    // So does one that fails with them for any other reason.
+    final failing = _wallet(through: 100);
+    final fails = _FailingWitnessSource(noteHeights: [120]);
+    expect(await fails.sync(failing, tip: 200), isA<ZcashSyncCaughtUp>());
+    expect(failing.cursor.nextHeight, 201);
+    expect(failing.witnessedThrough, isNull);
+    expect(fails.plain.first, (101, 130));
   });
 
   test('a later call reads the blocks since, and a restored wallet goes on '
@@ -705,6 +713,16 @@ class _RefusingSource extends _Source {
     if (envelope.trackedWitnesses?.ironwood.isNotEmpty ?? false) {
       throw StateError('tracked_witness_mismatch');
     }
+    return super.scan(envelope);
+  }
+}
+
+class _FailingWitnessSource extends _Source {
+  _FailingWitnessSource({required super.noteHeights});
+
+  @override
+  Future<ZcashScanResult> scan(ScanInputEnvelope envelope) async {
+    if (envelope.includeOrchardWitnesses) throw StateError('the scan failed');
     return super.scan(envelope);
   }
 }
