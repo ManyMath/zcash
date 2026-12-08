@@ -13,7 +13,7 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
   required Future<CompactBlock> Function(int height) fetchBlockAtHeight,
   required Future<List<CompactBlock>> Function(int start, int end) fetchRange,
   int maxRangeSize = 1000,
-  int maxUtxos = 10000,
+  int? maxUtxos = 10000,
   Set<String> knownSpentOutpoints = const {},
 }) async {
   if (state.addresses.isEmpty) {
@@ -24,7 +24,7 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
   if (maxRangeSize < 1) {
     throw ArgumentError.value(maxRangeSize, 'maxRangeSize', 'must be positive');
   }
-  if (maxUtxos < 1) {
+  if (maxUtxos != null && maxUtxos < 1) {
     throw ArgumentError.value(maxUtxos, 'maxUtxos', 'must be positive');
   }
   final tip = await latestBlock();
@@ -35,7 +35,7 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
   }
   final chainHeight = tip.height.toInt();
   final replies = await fetchUtxos(state.addresses);
-  if (replies.length > maxUtxos) {
+  if (maxUtxos != null && replies.length > maxUtxos) {
     throw ZcashModelException(
       'transparent UTXO snapshot exceeds the configured limit of $maxUtxos',
     );
@@ -198,17 +198,102 @@ List<ZcashTransparentSpendObservation> _spendsIn(
   return spends;
 }
 
+/// Every unspent output of [addresses], read [pageSize] at a time in the
+/// order of their heights, which is the order zcashd and Zebra give them in
+/// (Zebra pages them itself past a bound). A full page can end partway
+/// through the outputs of its last height, so the next page starts at that
+/// height and reads it again whole. A height with a page of outputs to
+/// itself is read again with a page twice as large, up to [maxPageSize].
+/// [maxUtxos], when set, bounds them all.
+Future<List<GetAddressUtxosReply>> fetchAddressUtxosInPages({
+  required List<String> addresses,
+  required Future<List<GetAddressUtxosReply>> Function(
+    List<String> addresses, {
+    required int startHeight,
+    required int maxEntries,
+  })
+  fetchPage,
+  int pageSize = 1000,
+  int maxPageSize = 64000,
+  int? maxUtxos,
+}) async {
+  if (pageSize < 1 || maxPageSize < pageSize) {
+    throw ArgumentError(
+      'pageSize must be positive and maxPageSize no smaller than it',
+    );
+  }
+  final byOutpoint = <String, GetAddressUtxosReply>{};
+  var startHeight = 0;
+  var size = pageSize;
+  while (true) {
+    final page = await fetchPage(
+      addresses,
+      startHeight: startHeight,
+      maxEntries: size,
+    );
+    if (page.length > size) {
+      throw ZcashModelException(
+        'lightwalletd returned ${page.length} unspent outputs where $size '
+        'were asked for',
+      );
+    }
+    var previous = startHeight;
+    for (final reply in page) {
+      final height = reply.height.toInt();
+      if (height < previous) {
+        throw const ZcashModelException(
+          'lightwalletd returned unspent outputs out of the order of their '
+          'heights, so they cannot be read a page at a time',
+        );
+      }
+      previous = height;
+      byOutpoint['${_hex(reply.txid)}:${reply.index}'] = reply;
+      if (maxUtxos != null && byOutpoint.length > maxUtxos) {
+        throw ZcashModelException(
+          'transparent UTXO snapshot exceeds the configured limit of $maxUtxos',
+        );
+      }
+    }
+    if (page.length < size) return byOutpoint.values.toList(growable: false);
+    final last = page.last.height.toInt();
+    if (last == startHeight) {
+      if (size >= maxPageSize) {
+        throw ZcashModelException(
+          'more than $maxPageSize unspent outputs of these addresses at '
+          'height $last',
+        );
+      }
+      size = size * 2 > maxPageSize ? maxPageSize : size * 2;
+      continue;
+    }
+    startHeight = last;
+    size = pageSize;
+  }
+}
+
+/// [maxUtxos], when set, bounds the unspent outputs, which are read
+/// [utxoPageSize] at a time: see [fetchAddressUtxosInPages].
 Future<ZcashTransparentRefresh> fetchTransparentRefreshFromLightwalletd({
   required ZcashTransparentState state,
   required LightwalletdClient client,
   int maxRangeSize = 1000,
-  int maxUtxos = 10000,
+  int? maxUtxos = 10000,
+  int utxoPageSize = 1000,
   Set<String> knownSpentOutpoints = const {},
 }) => fetchTransparentRefresh(
   state: state,
   latestBlock: client.getLatestBlock,
-  fetchUtxos: (addresses) =>
-      client.getAddressUtxos(addresses, maxEntries: maxUtxos + 1),
+  fetchUtxos: (addresses) => fetchAddressUtxosInPages(
+    addresses: addresses,
+    fetchPage: (addresses, {required startHeight, required maxEntries}) =>
+        client.getAddressUtxos(
+          addresses,
+          startHeight: startHeight,
+          maxEntries: maxEntries,
+        ),
+    pageSize: utxoPageSize,
+    maxUtxos: maxUtxos,
+  ),
   fetchBlockAtHeight: (height) =>
       client.getBlock(BlockID()..height = Int64(height)),
   fetchRange: (start, end) => client
@@ -227,13 +312,15 @@ Future<void> refreshTransparentStateFromLightwalletd({
   required ZcashTransparentState state,
   required LightwalletdClient client,
   int maxRangeSize = 1000,
-  int maxUtxos = 10000,
+  int? maxUtxos = 10000,
+  int utxoPageSize = 1000,
 }) async {
   final refresh = await fetchTransparentRefreshFromLightwalletd(
     state: state,
     client: client,
     maxRangeSize: maxRangeSize,
     maxUtxos: maxUtxos,
+    utxoPageSize: utxoPageSize,
   );
   state.applyRefresh(refresh);
 }

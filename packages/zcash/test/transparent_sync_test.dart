@@ -253,4 +253,147 @@ void main() {
     expect(spend.blockTime, isNull);
     expect(spend.feeZatoshis, isNull);
   });
+
+  group('fetchAddressUtxosInPages', () {
+    GetAddressUtxosReply utxo(int id, int height) => GetAddressUtxosReply()
+      ..address = 'tmDefaultAccountAddress'
+      ..txid = _bytes(id)
+      ..index = 0
+      ..script = [0x51]
+      ..valueZat = Int64(1000)
+      ..height = Int64(height);
+
+    // As lightwalletd answers: from the start height on, in the node's
+    // order, at most the entries asked for.
+    ({
+      Future<List<GetAddressUtxosReply>> Function(
+        List<String>, {
+        required int startHeight,
+        required int maxEntries,
+      })
+      fetch,
+      List<(int, int)> pages,
+    })
+    server(List<GetAddressUtxosReply> utxos) {
+      final pages = <(int, int)>[];
+      return (
+        pages: pages,
+        fetch: (addresses, {required startHeight, required maxEntries}) async {
+          pages.add((startHeight, maxEntries));
+          return utxos
+              .where((reply) => reply.height.toInt() >= startHeight)
+              .take(maxEntries)
+              .toList();
+        },
+      );
+    }
+
+    test('reads every output across pages, a height cut by a page whole '
+        'again, and each output once', () async {
+      final utxos = [
+        utxo(1, 10),
+        utxo(2, 20),
+        utxo(3, 20),
+        utxo(4, 30),
+        utxo(5, 30),
+        utxo(6, 40),
+      ];
+      final node = server(utxos);
+      final read = await fetchAddressUtxosInPages(
+        addresses: const ['tmDefaultAccountAddress'],
+        fetchPage: node.fetch,
+        pageSize: 3,
+      );
+      expect(read.map((reply) => reply.txid.first).toList()..sort(), [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+      ]);
+      // Each full page ends partway through a height, and the next starts
+      // there.
+      expect(node.pages, [(0, 3), (20, 3), (30, 3), (40, 3)]);
+    });
+
+    test(
+      'reads a height with a page of outputs to itself with larger pages',
+      () async {
+        final utxos = [
+          for (var id = 1; id <= 5; id++) utxo(id, 20),
+          utxo(9, 30),
+        ];
+        final node = server(utxos);
+        final read = await fetchAddressUtxosInPages(
+          addresses: const ['tmDefaultAccountAddress'],
+          fetchPage: node.fetch,
+          pageSize: 2,
+        );
+        expect(read, hasLength(6));
+        expect(node.pages, [(0, 2), (20, 2), (20, 4), (20, 8)]);
+      },
+    );
+
+    test('refuses a height it cannot read in its largest page, outputs out '
+        'of height order, a page larger than asked for, and more outputs than '
+        'its bound', () async {
+      Future<void> refused(
+        Future<List<GetAddressUtxosReply>> Function() read,
+        String message,
+      ) => expectLater(
+        read,
+        throwsA(
+          isA<ZcashModelException>().having(
+            (e) => e.message,
+            'message',
+            contains(message),
+          ),
+        ),
+      );
+
+      final crowded = server([for (var id = 1; id <= 5; id++) utxo(id, 20)]);
+      await refused(
+        () => fetchAddressUtxosInPages(
+          addresses: const ['tmDefaultAccountAddress'],
+          fetchPage: crowded.fetch,
+          pageSize: 2,
+          maxPageSize: 4,
+        ),
+        'more than 4 unspent outputs',
+      );
+
+      final unordered = server([utxo(1, 30), utxo(2, 20)]);
+      await refused(
+        () => fetchAddressUtxosInPages(
+          addresses: const ['tmDefaultAccountAddress'],
+          fetchPage: unordered.fetch,
+          pageSize: 5,
+        ),
+        'out of the order of their heights',
+      );
+
+      await refused(
+        () => fetchAddressUtxosInPages(
+          addresses: const ['tmDefaultAccountAddress'],
+          fetchPage:
+              (addresses, {required startHeight, required maxEntries}) async =>
+                  [utxo(1, 10), utxo(2, 11), utxo(3, 12)],
+          pageSize: 2,
+        ),
+        'where 2 were asked for',
+      );
+
+      final many = server([for (var id = 1; id <= 5; id++) utxo(id, id * 10)]);
+      await refused(
+        () => fetchAddressUtxosInPages(
+          addresses: const ['tmDefaultAccountAddress'],
+          fetchPage: many.fetch,
+          pageSize: 2,
+          maxUtxos: 4,
+        ),
+        'exceeds the configured limit of 4',
+      );
+    });
+  });
 }
