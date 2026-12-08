@@ -134,22 +134,28 @@ class _Source {
 
   final List<(int, int)> plain = [];
 
+  ZcashChainSync? _sync;
+  int _tip = 0;
+
+  /// Syncs [wallet] to [tip] with the one sync a wallet has, as the app
+  /// does on each refresh.
   Future<ZcashSyncOutcome> sync(
     ZcashWalletSyncState wallet, {
     required int tip,
     int rangeSize = 30,
-  }) => wallet
-      .syncThrough(
-        chainTip: () async => tip,
-        fetchRange: fetchRange,
-        fetchTreeState: fetchTreeState,
-        scan: syncScan,
-        servedBlockHashAt: (height) async => _hashHex(height),
-        network: 'regtest',
-        rangeSize: rangeSize,
-        witnessDepth: 3,
-      )
-      .syncToTip();
+  }) {
+    _tip = tip;
+    return (_sync ??= wallet.syncThrough(
+      chainTip: () async => _tip,
+      fetchRange: fetchRange,
+      fetchTreeState: fetchTreeState,
+      scan: syncScan,
+      servedBlockHashAt: (height) async => _hashHex(height),
+      network: 'regtest',
+      rangeSize: rangeSize,
+      witnessDepth: 3,
+    )).syncToTip();
+  }
 
   Future<void> keep(
     ZcashWalletSyncState wallet, {
@@ -297,25 +303,32 @@ void main() {
     expect(wallet.cursor.nextHeight, 201);
   });
 
-  test('a sync carries the witnesses through the blocks it scans below the '
-      'anchor depth, and the keeping reads only the blocks after', () async {
+  test('a sync carries the witnesses through the blocks it scans to the '
+      'anchor depth, and one after a pause carries them on', () async {
     final wallet = _wallet(through: 100);
     final source = _Source(noteHeights: [120, 150]);
 
     expect(await source.sync(wallet, tip: 200), isA<ZcashSyncCaughtUp>());
 
-    expect(source.fetched, [(101, 130), (131, 160), (161, 190), (191, 200)]);
+    // The range that reaches three blocks below the tip ends there.
+    expect(source.fetched, [
+      (101, 130),
+      (131, 160),
+      (161, 190),
+      (191, 197),
+      (198, 200),
+    ]);
     expect(source.tracked, [
       <String, String>{},
       {_keyOf(120): _witnessAt(130)},
       {_keyOf(120): _witnessAt(160), _keyOf(150): _witnessAt(160)},
+      {_keyOf(120): _witnessAt(190), _keyOf(150): _witnessAt(190)},
     ]);
-    // The last range reaches past three blocks below the tip.
-    expect(source.plain, [(191, 200)]);
-    expect(wallet.witnessedThrough, 190);
+    expect(source.plain, [(198, 200)]);
+    expect(wallet.witnessedThrough, 197);
     expect(_witnesses(wallet), {
-      _keyOf(120): _witnessAt(190),
-      _keyOf(150): _witnessAt(190),
+      _keyOf(120): _witnessAt(197),
+      _keyOf(150): _witnessAt(197),
     });
     expect(wallet.ironwood.notes.map((note) => note.rseed), [
       '33' * 32,
@@ -323,17 +336,50 @@ void main() {
     ]);
     expect(
       ZcashWalletSyncState.fromJson(wallet.toJson()).witnessedThrough,
-      190,
+      197,
     );
-
+    // The keeping has nothing left to read.
     source.fetched.clear();
     await source.keep(wallet);
-    expect(source.fetched, [(191, 197)]);
-    expect(wallet.witnessedThrough, 197);
+    expect(source.fetched, isEmpty);
+
+    // Fifty blocks later the three between the witnesses and the sync are
+    // read for them first, and the sync carries them on.
+    source
+      ..fetched.clear()
+      ..plain.clear();
+    await source.sync(wallet, tip: 250);
+    expect(source.fetched, [(198, 200), (201, 230), (231, 247), (248, 250)]);
+    expect(source.plain, [(248, 250)]);
+    expect(wallet.witnessedThrough, 247);
+    source.fetched.clear();
+    await source.keep(wallet);
+    expect(source.fetched, isEmpty);
+
+    // Two blocks later the anchor is not past the sync's position: the
+    // sync reads them without, and the keeping reads the two below them.
+    source
+      ..fetched.clear()
+      ..plain.clear();
+    await source.sync(wallet, tip: 252);
+    expect(source.fetched, [(251, 252)]);
+    expect(source.plain, [(251, 252)]);
+    await source.keep(wallet);
+    expect(source.fetched, [(251, 252), (248, 249)]);
+    expect(wallet.witnessedThrough, 249);
     expect(_witnesses(wallet), {
-      _keyOf(120): _witnessAt(197),
-      _keyOf(150): _witnessAt(197),
+      _keyOf(120): _witnessAt(249),
+      _keyOf(150): _witnessAt(249),
     });
+
+    // A server behind the last reports a lower tip: the sync reads nothing,
+    // and neither does the keeping.
+    source.fetched.clear();
+    await source.sync(wallet, tip: 251);
+    await source.keep(wallet);
+    expect(source.fetched, isEmpty);
+    expect(wallet.witnessedThrough, 249);
+    expect(_witnesses(wallet).values, everyElement(isNotNull));
   });
 
   test('a sync carries no witnesses before Ironwood, for notes that have '
@@ -497,17 +543,24 @@ void main() {
     expect(source.fetched, [(120, 207)]);
     expect(wallet.witnessedThrough, 207);
 
-    // A chain shorter than the witnessed height does the same.
-    final shorter = _wallet(
-      through: 199,
-      noteHeights: [120],
-      keptFrom: first.toJson(),
-    );
-    expect(shorter.witnessedThrough, 197);
-    final again = _Source(noteHeights: [120]);
-    await again.keep(shorter, rangeSize: 1000);
-    expect(again.fetched, [(120, 196)]);
-    expect(shorter.witnessedThrough, 196);
+    // A chain shorter than the witnessed height, which has another block
+    // there, does the same.
+    ZcashWalletSyncState shorter() =>
+        _wallet(through: 199, noteHeights: [120], keptFrom: first.toJson());
+    final cut = shorter();
+    expect(cut.witnessedThrough, 197);
+    final again = _Source(noteHeights: [120], forkedFrom: 197);
+    await again.keep(cut, rangeSize: 1000);
+    expect(again.fetched, [(197, 197), (120, 196)]);
+    expect(cut.witnessedThrough, 196);
+
+    // A server behind the last, whose block there is the same, leaves them.
+    final behind = shorter();
+    final lagging = _Source(noteHeights: [120]);
+    await lagging.keep(behind, rangeSize: 1000);
+    expect(lagging.fetched, [(197, 197)]);
+    expect(behind.witnessedThrough, 197);
+    expect(_witnesses(behind), {_keyOf(120): _witnessAt(197)});
   });
 
   test('a scan that refuses a witness drops them, and a server that does '

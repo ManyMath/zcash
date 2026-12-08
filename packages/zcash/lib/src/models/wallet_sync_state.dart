@@ -185,6 +185,22 @@ class ZcashWalletSyncState {
 
     var position = _witnessCursor;
     final through = witnessedThrough;
+    // A sync that read a lower tip than the one before, from a server
+    // behind the last, ends a few blocks short of where the witnesses are.
+    // They stay for the next refresh when the block they end on is still
+    // the server's.
+    if (position != null &&
+        through != null &&
+        through > target &&
+        through <= target + depth) {
+      String? served;
+      try {
+        served = (await fetchRange(through, through)).blockHashAt(through);
+      } catch (_) {
+        served = null;
+      }
+      if (served != null && served == position.priorBlockHash) return;
+    }
     if (position == null ||
         through == null ||
         // The chain is shorter than it was.
@@ -446,7 +462,13 @@ class ZcashWalletSyncState {
       rangeSize: rangeSize,
       witnessing: witnessDepth == null
           ? null
-          : _SyncWitnessing(this, witnessDepth),
+          : _SyncWitnessing(
+              this,
+              witnessDepth,
+              fetchRange: fetchRange,
+              fetchTreeState: fetchTreeState,
+              scan: scan,
+            ),
     );
   }
 
@@ -611,10 +633,59 @@ Map<String, Object?> _object(Map<String, Object?> json, String field) {
 
 /// Carries the witnesses of [state]'s Ironwood notes through a sync of it.
 final class _SyncWitnessing implements ZcashSyncWitnessing {
-  _SyncWitnessing(this.state, this.depth);
+  _SyncWitnessing(
+    this.state,
+    this.depth, {
+    required this.fetchRange,
+    required this.fetchTreeState,
+    required this.scan,
+  });
 
   final ZcashWalletSyncState state;
   final int depth;
+  final Future<ZcashLightwalletdScanSource> Function(int start, int end)
+  fetchRange;
+  final Future<TreeState> Function(int height) fetchTreeState;
+  final Future<ZcashScanResult> Function(ScanInputEnvelope envelope) scan;
+
+  @override
+  Future<int?> carryThrough(
+    ZcashLightwalletdSyncCursor cursor, {
+    required int tip,
+  }) async {
+    if (state._keeping || cursor.priorIronwoodFrontier == null) return null;
+    final position = state._witnessCursor;
+    final unspent = state._unspentIronwood();
+    if (position == null) return unspent.isEmpty ? tip - depth : null;
+    final gap = cursor.nextHeight - position.nextHeight;
+    // A wallet that kept them at the anchor of its last refresh has them
+    // [depth] blocks behind where its sync goes on. When the anchor after
+    // this sync is past that, they are brought there first: those few
+    // blocks are read again, and the sync carries them on.
+    if (gap > 0 &&
+        gap <= depth &&
+        tip - depth >= cursor.nextHeight - 1 &&
+        unspent.every((note) => note.witness != null)) {
+      try {
+        await state.keepIronwoodWitnesses(
+          fetchRange: fetchRange,
+          fetchTreeState: fetchTreeState,
+          scan: scan,
+          depth: 0,
+        );
+      } catch (_) {
+        // The keeping after the sync makes them as before.
+        return null;
+      }
+    }
+    final now = state._witnessCursor;
+    if (now == null ||
+        now.nextHeight != cursor.nextHeight ||
+        now.priorBlockHash != cursor.priorBlockHash) {
+      return null;
+    }
+    return tip - depth;
+  }
 
   @override
   Map<String, String>? trackedFor(

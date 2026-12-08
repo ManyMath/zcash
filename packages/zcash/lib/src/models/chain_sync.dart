@@ -40,6 +40,14 @@ class ZcashSyncReorged extends ZcashSyncOutcome {
 /// Lets a sync carry witnesses through the blocks it scans, so that they
 /// need not be read again for them. See [ZcashWalletSyncState.syncThrough].
 abstract interface class ZcashSyncWitnessing {
+  /// Readies the witnesses to be carried from [cursor] on a chain whose tip
+  /// is [tip], and returns the last height they can be carried to, or null
+  /// when they will not be carried from there.
+  Future<int?> carryThrough(
+    ZcashLightwalletdSyncCursor cursor, {
+    required int tip,
+  });
+
   /// The witnesses to carry through the blocks from [cursor] to [end] of a
   /// chain whose tip is [tip], by `tx:output`, or null to scan them without.
   Map<String, String>? trackedFor(
@@ -157,11 +165,15 @@ class ZcashChainSync {
     if (tip < start) {
       return ZcashSyncCaughtUp(chainHeight: tip);
     }
-    final end = tip < start + rangeSize - 1 ? tip : start + rangeSize - 1;
+    var end = tip < start + rangeSize - 1 ? tip : start + rangeSize - 1;
+    final witnessing = includeOrchardWitnesses ? null : this.witnessing;
+    // A range that would carry the witnesses past where they can go ends
+    // there, and the rest of it is the next range.
+    final carried = await witnessing?.carryThrough(_cursor, tip: tip);
+    if (carried != null && carried >= start && carried < end) end = carried;
 
     final source = await fetchRange(start, end);
 
-    final witnessing = includeOrchardWitnesses ? null : this.witnessing;
     var tracked = witnessing?.trackedFor(_cursor, end: end, tip: tip);
     ScanInputEnvelope envelopeFor(Map<String, String>? tracked) =>
         _cursor.scanInputFor(
