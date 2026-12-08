@@ -37,6 +37,31 @@ class ZcashSyncReorged extends ZcashSyncOutcome {
   const ZcashSyncReorged({required this.recovery, required this.detection});
 }
 
+/// Lets a sync carry witnesses through the blocks it scans, so that they
+/// need not be read again for them. See [ZcashWalletSyncState.syncThrough].
+abstract interface class ZcashSyncWitnessing {
+  /// The witnesses to carry through the blocks from [cursor] to [end] of a
+  /// chain whose tip is [tip], by `tx:output`, or null to scan them without.
+  Map<String, String>? trackedFor(
+    ZcashLightwalletdSyncCursor cursor, {
+    required int end,
+    required int tip,
+  });
+
+  /// Takes what the scan of [start]-[end] that carried [tracked] made, once
+  /// the stores have it. [next] is the sync's position after it.
+  void advanced(
+    ZcashScanResult result, {
+    required int start,
+    required int end,
+    required Map<String, String> tracked,
+    required ZcashLightwalletdSyncCursor next,
+  });
+
+  /// The scan refused the witnesses it was given.
+  void refused();
+}
+
 class ZcashChainSync {
   ZcashChainSync({
     required ZcashLightwalletdSyncCursor cursor,
@@ -53,6 +78,7 @@ class ZcashChainSync {
     this.includeSaplingWitnesses = false,
     this.includeOrchardWitnesses = false,
     this.rangeSize = 100,
+    this.witnessing,
   }) : _cursor = cursor {
     if (saplingStore == null && orchardStore == null && ironwoodStore == null) {
       throw ZcashModelException(
@@ -90,6 +116,10 @@ class ZcashChainSync {
   final bool includeOrchardWitnesses;
 
   final int rangeSize;
+
+  /// Carries the witnesses of the Ironwood notes through the blocks, when
+  /// the sync asks for no Orchard witnesses of its own.
+  final ZcashSyncWitnessing? witnessing;
 
   ZcashLightwalletdSyncCursor _cursor;
   bool _stepping = false;
@@ -131,16 +161,24 @@ class ZcashChainSync {
 
     final source = await fetchRange(start, end);
 
-    final ScanInputEnvelope envelope;
+    final witnessing = includeOrchardWitnesses ? null : this.witnessing;
+    var tracked = witnessing?.trackedFor(_cursor, end: end, tip: tip);
+    ScanInputEnvelope envelopeFor(Map<String, String>? tracked) =>
+        _cursor.scanInputFor(
+          source,
+          network: network,
+          includeSaplingWitnesses: includeSaplingWitnesses,
+          includeOrchardWitnesses: includeOrchardWitnesses || tracked != null,
+          watchedNullifiers: watchSet,
+          trackedWitnesses: tracked == null || tracked.isEmpty
+              ? null
+              : ZcashTrackedWitnesses(ironwood: tracked),
+        );
+
+    ScanInputEnvelope envelope;
     final ZcashLightwalletdSyncCursor next;
     try {
-      envelope = _cursor.scanInputFor(
-        source,
-        network: network,
-        includeSaplingWitnesses: includeSaplingWitnesses,
-        includeOrchardWitnesses: includeOrchardWitnesses,
-        watchedNullifiers: watchSet,
-      );
+      envelope = envelopeFor(tracked);
       next = _cursor.advance(
         scanned: source,
         treeState: await fetchTreeState(end),
@@ -155,7 +193,22 @@ class ZcashChainSync {
       );
     }
 
-    final result = await scan(envelope);
+    ZcashScanResult result;
+    try {
+      result = await scan(envelope);
+    } catch (error) {
+      // The scan checks a carried witness against the tree it continues
+      // from. Without them, the blocks are scanned as any others.
+      if (tracked == null ||
+          !('$error'.contains('tracked witness') ||
+              '$error'.contains('tracked_witness'))) {
+        rethrow;
+      }
+      witnessing!.refused();
+      tracked = null;
+      envelope = envelopeFor(null);
+      result = await scan(envelope);
+    }
     final scanned = result.scannedHeightRange;
     if (scanned == null || scanned.start != start || scanned.end != end) {
       throw ZcashModelException(
@@ -168,27 +221,64 @@ class ZcashChainSync {
     }
 
     final canonicalResult = _withCanonicalBlockHashes(result, source);
+    // The stores get what a scan without witnesses gives: the witnesses
+    // carried for them are taken on their own.
+    final stored = tracked == null
+        ? canonicalResult
+        : _withoutOrchardWitnesses(canonicalResult);
 
-    saplingStore?.apply(
-      canonicalResult,
-      accountFingerprint: accountFingerprint,
-    );
-    orchardStore?.apply(
-      canonicalResult,
-      accountFingerprint: accountFingerprint,
-    );
-    ironwoodStore?.apply(
-      canonicalResult,
-      accountFingerprint: accountFingerprint,
-    );
+    saplingStore?.apply(stored, accountFingerprint: accountFingerprint);
+    orchardStore?.apply(stored, accountFingerprint: accountFingerprint);
+    ironwoodStore?.apply(stored, accountFingerprint: accountFingerprint);
 
     _cursor = next;
+    if (tracked != null) {
+      witnessing!.advanced(
+        canonicalResult,
+        start: start,
+        end: end,
+        tracked: tracked,
+        next: next,
+      );
+    }
     return ZcashSyncAdvanced(
       range: CompactBlockScanRange(start: start, end: end),
       scan: canonicalResult,
       cursor: next,
     );
   }
+
+  /// [result] as a scan asked for no Orchard or Ironwood witnesses gives
+  /// it: without them, and without what those notes are rebuilt from.
+  static ZcashScanResult _withoutOrchardWitnesses(ZcashScanResult result) =>
+      ZcashScanResult(
+        scannedBlocks: result.scannedBlocks,
+        discoveredNotes: result.discoveredNotes,
+        totalValue: result.totalValue,
+        notes: [
+          for (final note in result.notes)
+            if (note.pool != 'orchard' && note.pool != 'ironwood')
+              note
+            else
+              ZcashScannedNote(
+                height: note.height,
+                tx: note.tx,
+                output: note.output,
+                value: note.value,
+                pool: note.pool,
+                nullifier: note.nullifier,
+                commitmentPosition: note.commitmentPosition,
+                isChange: note.isChange,
+                blockHash: note.blockHash,
+              ),
+        ],
+        spends: result.spends,
+        scannedHeightRange: result.scannedHeightRange,
+        orderedBlocks: result.orderedBlocks,
+        diagnostics: result.diagnostics,
+        orchardActions: result.orchardActions,
+        saplingAnchor: result.saplingAnchor,
+      );
 
   ZcashScanResult _withCanonicalBlockHashes(
     ZcashScanResult result,
@@ -254,6 +344,7 @@ class ZcashChainSync {
       saplingAnchor: result.saplingAnchor,
       orchardAnchor: result.orchardAnchor,
       ironwoodAnchor: result.ironwoodAnchor,
+      advancedWitnesses: result.advancedWitnesses,
     );
   }
 

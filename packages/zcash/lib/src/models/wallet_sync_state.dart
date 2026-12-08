@@ -168,20 +168,8 @@ class ZcashWalletSyncState {
     void Function(int scannedBlocks, int totalBlocks)? onProgress,
   }) async {
     final target = cursor.nextHeight - 1 - depth;
-    String key(ZcashScannedNote note) => '${note.tx}:${note.output}';
-    // The notes a spend can use: the unspent ones, whose spends the sync
-    // can see.
-    List<ZcashScannedNote> unspent() {
-      final spent = {for (final spend in ironwood.spends) spend.nullifier};
-      return [
-        for (final note in ironwood.notes)
-          if (note.nullifier != null &&
-              note.commitmentPosition != null &&
-              note.height > 0 &&
-              !spent.contains(note.nullifier))
-            note,
-      ];
-    }
+    const key = _noteKey;
+    final unspent = _unspentIronwood;
 
     final wanted = [
       for (final note in unspent())
@@ -257,90 +245,121 @@ class ZcashWalletSyncState {
         }
         rethrow;
       }
-      final range = result.scannedHeightRange;
-      final advanced =
-          result.advancedWitnesses?.ironwood ?? const <String, String>{};
-      if (range == null ||
-          range.start != from ||
-          range.end != to ||
-          advanced.length != tracked.length ||
-          tracked.keys.any((id) => !advanced.containsKey(id))) {
-        forgetIronwoodWitnesses();
-        throw ZcashModelException(
-          'the scan of blocks $from-$to did not report that range, or did not '
-          'advance the witnesses it was given',
-        );
-      }
-      final witnesses = {
-        ...advanced,
-        for (final note in result.notes)
-          if (note.pool == 'ironwood' && note.witness != null)
-            key(note): note.witness!,
-      };
-      // A scan reports what a note is rebuilt from for a spend, its
-      // recipient and its randomness, only when it is asked for witnesses:
-      // the wallet's notes get them here.
-      final held = {for (final note in unspent()) key(note): note};
-      final rebuilt = <ZcashScannedNote>[];
-      for (final note in result.notes) {
-        final known = held[key(note)];
-        if (note.pool != 'ironwood' || known == null) continue;
-        if (note.height != known.height ||
-            note.value != known.value ||
-            note.nullifier != known.nullifier ||
-            note.commitmentPosition != known.commitmentPosition) {
-          forgetIronwoodWitnesses();
-          throw ZcashModelException(
-            'the scan of blocks $from-$to found the note at height '
-            '${known.height} with another value, nullifier or position than '
-            'the wallet holds for it',
-          );
-        }
-        rebuilt.add(
-          ZcashScannedNote(
-            height: known.height,
-            tx: known.tx,
-            output: known.output,
-            value: known.value,
-            pool: known.pool,
-            recipient: note.recipient,
-            rseed: note.rseed,
-            rcm: note.rcm,
-            rho: note.rho,
-            noteVersion: note.noteVersion,
-          ),
-        );
-      }
-      if (rebuilt.isNotEmpty) {
-        ironwood.apply(
-          ZcashScanResult(
-            scannedBlocks: to - from + 1,
-            discoveredNotes: rebuilt.length,
-            totalValue: rebuilt.fold(0, (sum, note) => sum + note.value),
-            notes: rebuilt,
-            scannedHeightRange: CompactBlockScanRange(start: from, end: to),
-          ),
-          accountFingerprint: accountFingerprint,
-        );
-      }
-      final kept = <String, String>{};
-      for (final note in unspent()) {
-        final witness = witnesses[key(note)];
-        if (witness != null) {
-          kept[key(note)] = witness;
-        } else if (note.height <= to) {
-          forgetIronwoodWitnesses();
-          throw ZcashModelException(
-            'the scan of blocks $from-$to has no witness for a note the '
-            'wallet holds at height ${note.height}',
-          );
-        }
-      }
-      ironwood.replaceWitnesses(kept);
+      _takeWitnesses(result, from: from, to: to, tracked: tracked);
       _witnessCursor = position = next;
       onProgress?.call(to - first + 1, total);
       await onAdvanced?.call();
     }
+  }
+
+  static String _noteKey(ZcashScannedNote note) => '${note.tx}:${note.output}';
+
+  /// The Ironwood notes a spend can use: the unspent ones, whose spends the
+  /// sync can see.
+  List<ZcashScannedNote> _unspentIronwood() {
+    final spent = {for (final spend in ironwood.spends) spend.nullifier};
+    return [
+      for (final note in ironwood.notes)
+        if (note.nullifier != null &&
+            note.commitmentPosition != null &&
+            note.height > 0 &&
+            !spent.contains(note.nullifier))
+          note,
+    ];
+  }
+
+  /// Takes what a scan of [from]-[to] that carried [tracked] made: the
+  /// witnesses it advanced, those of the notes it found, and what those
+  /// notes are rebuilt from for a spend. A scan that did not do all of that
+  /// drops the witnesses and throws.
+  void _takeWitnesses(
+    ZcashScanResult result, {
+    required int from,
+    required int to,
+    required Map<String, String> tracked,
+  }) {
+    const key = _noteKey;
+    final unspent = _unspentIronwood;
+    final range = result.scannedHeightRange;
+    final advanced =
+        result.advancedWitnesses?.ironwood ?? const <String, String>{};
+    if (range == null ||
+        range.start != from ||
+        range.end != to ||
+        advanced.length != tracked.length ||
+        tracked.keys.any((id) => !advanced.containsKey(id))) {
+      forgetIronwoodWitnesses();
+      throw ZcashModelException(
+        'the scan of blocks $from-$to did not report that range, or did not '
+        'advance the witnesses it was given',
+      );
+    }
+    final witnesses = {
+      ...advanced,
+      for (final note in result.notes)
+        if (note.pool == 'ironwood' && note.witness != null)
+          key(note): note.witness!,
+    };
+    // A scan reports what a note is rebuilt from for a spend, its
+    // recipient and its randomness, only when it is asked for witnesses:
+    // the wallet's notes get them here.
+    final held = {for (final note in unspent()) key(note): note};
+    final rebuilt = <ZcashScannedNote>[];
+    for (final note in result.notes) {
+      final known = held[key(note)];
+      if (note.pool != 'ironwood' || known == null) continue;
+      if (note.height != known.height ||
+          note.value != known.value ||
+          note.nullifier != known.nullifier ||
+          note.commitmentPosition != known.commitmentPosition) {
+        forgetIronwoodWitnesses();
+        throw ZcashModelException(
+          'the scan of blocks $from-$to found the note at height '
+          '${known.height} with another value, nullifier or position than '
+          'the wallet holds for it',
+        );
+      }
+      rebuilt.add(
+        ZcashScannedNote(
+          height: known.height,
+          tx: known.tx,
+          output: known.output,
+          value: known.value,
+          pool: known.pool,
+          recipient: note.recipient,
+          rseed: note.rseed,
+          rcm: note.rcm,
+          rho: note.rho,
+          noteVersion: note.noteVersion,
+        ),
+      );
+    }
+    if (rebuilt.isNotEmpty) {
+      ironwood.apply(
+        ZcashScanResult(
+          scannedBlocks: to - from + 1,
+          discoveredNotes: rebuilt.length,
+          totalValue: rebuilt.fold(0, (sum, note) => sum + note.value),
+          notes: rebuilt,
+          scannedHeightRange: CompactBlockScanRange(start: from, end: to),
+        ),
+        accountFingerprint: accountFingerprint,
+      );
+    }
+    final kept = <String, String>{};
+    for (final note in unspent()) {
+      final witness = witnesses[key(note)];
+      if (witness != null) {
+        kept[key(note)] = witness;
+      } else if (note.height <= to) {
+        forgetIronwoodWitnesses();
+        throw ZcashModelException(
+          'the scan of blocks $from-$to has no witness for a note the '
+          'wallet holds at height ${note.height}',
+        );
+      }
+    }
+    ironwood.replaceWitnesses(kept);
   }
 
   ZcashLightwalletdSyncCursor get cursor => _sync?.cursor ?? _cursor;
@@ -360,6 +379,12 @@ class ZcashWalletSyncState {
     transparent: transparent,
   );
 
+  /// A sync over this wallet's stores. With [witnessDepth], it carries the
+  /// witnesses of the Ironwood notes through the blocks it scans up to
+  /// [witnessDepth] below the tip, while they are rooted where it is, so
+  /// that [keepIronwoodWitnesses] reads only the blocks after those. A
+  /// wallet restored from before Ironwood starts them where Ironwood does,
+  /// and has its blocks read once.
   ZcashChainSync syncThrough({
     required Future<int> Function() chainTip,
     required Future<ZcashLightwalletdScanSource> Function(int start, int end)
@@ -371,7 +396,11 @@ class ZcashWalletSyncState {
     bool includeSaplingWitnesses = false,
     bool includeOrchardWitnesses = false,
     int rangeSize = 100,
+    int? witnessDepth,
   }) {
+    if (witnessDepth != null && witnessDepth < 0) {
+      throw ZcashModelException('witnesses are kept at or below the tip');
+    }
     if (_sync != null) {
       throw ZcashModelException(
         'this wallet already has a sync. Two syncs over one set of stores '
@@ -415,6 +444,9 @@ class ZcashWalletSyncState {
       includeSaplingWitnesses: includeSaplingWitnesses,
       includeOrchardWitnesses: includeOrchardWitnesses,
       rangeSize: rangeSize,
+      witnessing: witnessDepth == null
+          ? null
+          : _SyncWitnessing(this, witnessDepth),
     );
   }
 
@@ -575,4 +607,64 @@ Map<String, Object?> _object(Map<String, Object?> json, String field) {
   if (value is Map<String, Object?>) return value;
   if (value is Map) return value.cast<String, Object?>();
   throw ZcashModelException('"$field" must be an object');
+}
+
+/// Carries the witnesses of [state]'s Ironwood notes through a sync of it.
+final class _SyncWitnessing implements ZcashSyncWitnessing {
+  _SyncWitnessing(this.state, this.depth);
+
+  final ZcashWalletSyncState state;
+  final int depth;
+
+  @override
+  Map<String, String>? trackedFor(
+    ZcashLightwalletdSyncCursor cursor, {
+    required int end,
+    required int tip,
+  }) {
+    // Before Ironwood there are no notes to witness, and the scan would
+    // build the Orchard tree for nothing. Above the depth, the witnesses
+    // would be rooted past the anchor of a send.
+    if (state._keeping ||
+        cursor.priorIronwoodFrontier == null ||
+        end > tip - depth) {
+      return null;
+    }
+    final unspent = state._unspentIronwood();
+    final position = state._witnessCursor;
+    if (position == null) {
+      // Notes that have no witness yet are the next keeping's to start.
+      return unspent.isEmpty ? const {} : null;
+    }
+    if (position.nextHeight != cursor.nextHeight ||
+        position.priorBlockHash != cursor.priorBlockHash ||
+        unspent.any((note) => note.witness == null)) {
+      return null;
+    }
+    return {
+      for (final note in unspent)
+        ZcashWalletSyncState._noteKey(note): note.witness!,
+    };
+  }
+
+  @override
+  void advanced(
+    ZcashScanResult result, {
+    required int start,
+    required int end,
+    required Map<String, String> tracked,
+    required ZcashLightwalletdSyncCursor next,
+  }) {
+    try {
+      state._takeWitnesses(result, from: start, to: end, tracked: tracked);
+    } on ZcashModelException {
+      // The witnesses were dropped: the next keeping makes them again. The
+      // sync's own work stands.
+      return;
+    }
+    state._witnessCursor = next;
+  }
+
+  @override
+  void refused() => state.forgetIronwoodWitnesses();
 }

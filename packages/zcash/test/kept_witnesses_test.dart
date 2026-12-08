@@ -114,6 +114,43 @@ class _Source {
     );
   }
 
+  /// What a sync's scan gives: without witnesses unless it carries them.
+  Future<ZcashScanResult> syncScan(ScanInputEnvelope envelope) async {
+    if (envelope.includeOrchardWitnesses) return scan(envelope);
+    final range = envelope.range!;
+    plain.add((range.start, range.end));
+    final found = [
+      for (final height in noteHeights)
+        if (range.start <= height && height <= range.end) _note(height),
+    ];
+    return ZcashScanResult(
+      scannedBlocks: range.end - range.start + 1,
+      discoveredNotes: found.length,
+      totalValue: 1000 * found.length,
+      scannedHeightRange: range,
+      notes: found,
+    );
+  }
+
+  final List<(int, int)> plain = [];
+
+  Future<ZcashSyncOutcome> sync(
+    ZcashWalletSyncState wallet, {
+    required int tip,
+    int rangeSize = 30,
+  }) => wallet
+      .syncThrough(
+        chainTip: () async => tip,
+        fetchRange: fetchRange,
+        fetchTreeState: fetchTreeState,
+        scan: syncScan,
+        servedBlockHashAt: (height) async => _hashHex(height),
+        network: 'regtest',
+        rangeSize: rangeSize,
+        witnessDepth: 3,
+      )
+      .syncToTip();
+
   Future<void> keep(
     ZcashWalletSyncState wallet, {
     int rangeSize = 30,
@@ -144,6 +181,7 @@ ZcashWalletSyncState _wallet({
   List<int> noteHeights = const [],
   List<int> spent = const [],
   Map<String, Object?>? keptFrom,
+  bool ironwoodActive = true,
 }) {
   final ironwood = IronwoodNoteStore()
     ..apply(_coverage(100, through), accountFingerprint: _fingerprint);
@@ -173,7 +211,7 @@ ZcashWalletSyncState _wallet({
     network: ZcashAddressNetwork.regtest,
     cursor: ZcashLightwalletdSyncCursor(
       nextHeight: through + 1,
-      priorIronwoodFrontier: 'tree-$through',
+      priorIronwoodFrontier: ironwoodActive ? 'tree-$through' : null,
       priorBlockHash: _hashHex(through),
       trail: ZcashChainTrail(
         checkpoints: [
@@ -257,6 +295,83 @@ void main() {
     );
     // The sync's own position is where it was.
     expect(wallet.cursor.nextHeight, 201);
+  });
+
+  test('a sync carries the witnesses through the blocks it scans below the '
+      'anchor depth, and the keeping reads only the blocks after', () async {
+    final wallet = _wallet(through: 100);
+    final source = _Source(noteHeights: [120, 150]);
+
+    expect(await source.sync(wallet, tip: 200), isA<ZcashSyncCaughtUp>());
+
+    expect(source.fetched, [(101, 130), (131, 160), (161, 190), (191, 200)]);
+    expect(source.tracked, [
+      <String, String>{},
+      {_keyOf(120): _witnessAt(130)},
+      {_keyOf(120): _witnessAt(160), _keyOf(150): _witnessAt(160)},
+    ]);
+    // The last range reaches past three blocks below the tip.
+    expect(source.plain, [(191, 200)]);
+    expect(wallet.witnessedThrough, 190);
+    expect(_witnesses(wallet), {
+      _keyOf(120): _witnessAt(190),
+      _keyOf(150): _witnessAt(190),
+    });
+    expect(wallet.ironwood.notes.map((note) => note.rseed), [
+      '33' * 32,
+      '33' * 32,
+    ]);
+    expect(
+      ZcashWalletSyncState.fromJson(wallet.toJson()).witnessedThrough,
+      190,
+    );
+
+    source.fetched.clear();
+    await source.keep(wallet);
+    expect(source.fetched, [(191, 197)]);
+    expect(wallet.witnessedThrough, 197);
+    expect(_witnesses(wallet), {
+      _keyOf(120): _witnessAt(197),
+      _keyOf(150): _witnessAt(197),
+    });
+  });
+
+  test('a sync carries no witnesses before Ironwood, for notes that have '
+      'none, or when the scan refuses them', () async {
+    // Before Ironwood the tree states have no Ironwood frontier.
+    final before = _wallet(through: 100, ironwoodActive: false);
+    final source = _Source(noteHeights: [120]);
+    final ironwoodLess = _NoIronwoodSource(source);
+    await before
+        .syncThrough(
+          chainTip: () async => 160,
+          fetchRange: source.fetchRange,
+          fetchTreeState: ironwoodLess.fetchTreeState,
+          scan: source.syncScan,
+          servedBlockHashAt: (height) async => _hashHex(height),
+          network: 'regtest',
+          rangeSize: 30,
+          witnessDepth: 3,
+        )
+        .syncToTip();
+    expect(source.tracked, isEmpty);
+    expect(before.witnessedThrough, isNull);
+
+    // A note synced without a witness is the keeping's to witness.
+    final unwitnessed = _wallet(through: 130, noteHeights: [120]);
+    final later = _Source(noteHeights: [120]);
+    await later.sync(unwitnessed, tip: 200);
+    expect(later.tracked, isEmpty);
+    expect(unwitnessed.witnessedThrough, isNull);
+
+    // A scan that refuses what it was given scans the blocks without them,
+    // and the witnesses are dropped.
+    final refusing = _wallet(through: 100);
+    final refused = _RefusingSource(noteHeights: [120]);
+    expect(await refused.sync(refusing, tip: 200), isA<ZcashSyncCaughtUp>());
+    expect(refusing.cursor.nextHeight, 201);
+    expect(refusing.witnessedThrough, isNull);
+    expect(refusing.ironwood.notes.single.witness, isNull);
   });
 
   test('a later call reads the blocks since, and a restored wallet goes on '
@@ -513,4 +628,30 @@ void main() {
     await running;
     expect(wallet.witnessedThrough, 197);
   });
+}
+
+/// A chain before Ironwood: its tree states have no Ironwood frontier.
+class _NoIronwoodSource {
+  _NoIronwoodSource(this.source);
+
+  final _Source source;
+
+  Future<TreeState> fetchTreeState(int height) async {
+    final state = await source.fetchTreeState(height);
+    return TreeState(hash: state.hash, height: height, time: 0);
+  }
+}
+
+/// A chain whose scans refuse the witnesses they are given once there are
+/// any.
+class _RefusingSource extends _Source {
+  _RefusingSource({required super.noteHeights});
+
+  @override
+  Future<ZcashScanResult> scan(ScanInputEnvelope envelope) async {
+    if (envelope.trackedWitnesses?.ironwood.isNotEmpty ?? false) {
+      throw StateError('tracked_witness_mismatch');
+    }
+    return super.scan(envelope);
+  }
 }
