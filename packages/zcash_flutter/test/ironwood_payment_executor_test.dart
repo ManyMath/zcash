@@ -305,6 +305,28 @@ void main() {
       expect(sweepBackend.builds.single.ironwoodOutput.valueZatoshis, 90000);
       expect(sweep.transaction.saplingOutputs, 2);
 
+      // A move of the wallet's own funds pays the internal address, quoted and
+      // built alike, with the amount the resolved output gives.
+      final moveBackend = _Backend();
+      prepareNativeSaplingPayment(
+        scan: _saplingScan(),
+        output: routedFor(90000),
+        saplingChangeAddress: 'zregtest-wallet-change',
+        targetHeight: 301,
+        expiryHeight: 340,
+        network: ZcashNetwork.regtest,
+        provingParameters: parameters,
+        backend: moveBackend,
+        toInternalAddress: true,
+      );
+      expect(moveBackend.quotes, isNotEmpty);
+      for (final request in [...moveBackend.quotes, ...moveBackend.builds]) {
+        expect(request.ironwoodOutput.isInternal, isTrue);
+        expect(request.ironwoodOutput.address, isNull);
+      }
+      expect(moveBackend.builds.single.ironwoodOutput.valueZatoshis, 90000);
+      expect(sweepBackend.builds.single.ironwoodOutput.isInternal, isFalse);
+
       final prepared = prepareNativeSaplingPayment(
         scan: _saplingScan(),
         output: routed,

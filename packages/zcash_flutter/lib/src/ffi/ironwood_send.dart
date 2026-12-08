@@ -117,6 +117,12 @@ class _NativeIronwoodPaymentBackend implements IronwoodPaymentBackend {
 
 /// Builds the post-NU6.3 Path B shape: Sapling spends, an Ironwood payment,
 /// and any remainder returned to a Sapling change receiver.
+///
+/// With [toInternalAddress] the Ironwood output is paid to the wallet's
+/// internal address, which the native builder derives from [seedHex], and
+/// [output] gives its amount and memo and the checks of the build only: a
+/// move of the wallet's own funds, whose destination ZIP 318 asks to be that
+/// address.
 SaplingPreparedPayment prepareNativeSaplingPayment({
   required ZcashScanResult scan,
   required ProposalOutput output,
@@ -134,6 +140,7 @@ SaplingPreparedPayment prepareNativeSaplingPayment({
   bool allowExperimentalIronwoodBuild = false,
   ZcashFfiBindings? bindings,
   IronwoodPaymentBackend? backend,
+  bool toInternalAddress = false,
 }) {
   if (backend == null && !allowExperimentalIronwoodBuild) {
     throw StateError(
@@ -224,11 +231,16 @@ SaplingPreparedPayment prepareNativeSaplingPayment({
               valueZatoshis: changeZatoshis,
             ),
           ],
-    ironwoodOutput: IronwoodBuildOutput(
-      address: output.receiverAddress,
-      valueZatoshis: output.amountZatoshis,
-      memoHex: _memoHex(output.memo),
-    ),
+    ironwoodOutput: toInternalAddress
+        ? IronwoodBuildOutput.internal(
+            valueZatoshis: output.amountZatoshis,
+            memoHex: _memoHex(output.memo),
+          )
+        : IronwoodBuildOutput(
+            address: output.receiverAddress,
+            valueZatoshis: output.amountZatoshis,
+            memoHex: _memoHex(output.memo),
+          ),
     provingParameters: provingParameters,
   );
 
