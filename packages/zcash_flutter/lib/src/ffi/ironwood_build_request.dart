@@ -7,7 +7,9 @@ import 'transparent_build_request.dart';
 const int ironwoodBuildRequestVersion = 1;
 
 class IronwoodBuildOutput {
-  final String address;
+  /// `null` for an output to the internal address: see
+  /// [IronwoodBuildOutput.internal].
+  final String? address;
 
   /// `null` shields the remainder after the ZIP 317 fee.
   final int? valueZatoshis;
@@ -17,14 +19,25 @@ class IronwoodBuildOutput {
   final String? outgoingViewingKeyHex;
 
   const IronwoodBuildOutput({
-    required this.address,
+    required String this.address,
     this.valueZatoshis,
     this.memoHex,
     this.outgoingViewingKeyHex,
   });
 
+  /// An output to the internal Ironwood address of the account the request's
+  /// seed derives, encrypted to its internal outgoing viewing key: where a
+  /// wallet moves its own funds. ZIP 318 requires it of a migration: "The
+  /// destination of a migration MUST be the user's internal change address
+  /// in the Ironwood pool". The request must carry the seed.
+  const IronwoodBuildOutput.internal({this.valueZatoshis, this.memoHex})
+    : address = null,
+      outgoingViewingKeyHex = null;
+
+  bool get isInternal => address == null;
+
   Map<String, Object?> toRequestJson() => {
-    'address': address,
+    if (address == null) 'to_internal': true else 'address': address,
     if (valueZatoshis != null) 'value_zatoshis': valueZatoshis,
     if (memoHex != null) 'memo': memoHex,
     if (outgoingViewingKeyHex != null)
@@ -391,9 +404,14 @@ String encodeZip318MigrationRequest({
     account: account,
     rngSeedHex: rngSeedHex,
     currentUnixTime: currentUnixTime,
-    ironwoodOutput: IronwoodBuildOutput(
-      address: plan.recipientAddress,
-      valueZatoshis: plan.ironwoodOutputZatoshis,
-    ),
+    ironwoodOutput: switch (plan.recipientAddress) {
+      null => IronwoodBuildOutput.internal(
+        valueZatoshis: plan.ironwoodOutputZatoshis,
+      ),
+      final address => IronwoodBuildOutput(
+        address: address,
+        valueZatoshis: plan.ironwoodOutputZatoshis,
+      ),
+    },
   );
 }

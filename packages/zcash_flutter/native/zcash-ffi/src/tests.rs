@@ -3069,6 +3069,107 @@ fn build_ironwood_transaction_pays_transparent_change_with_a_fixed_fee() {
     assert_eq!(decoded["ironwood"]["present"], true);
 }
 
+/// A move of a transparent coin into Ironwood, paid as `ironwood_output`.
+#[cfg(feature = "ironwood-tx-build")]
+fn transparent_move_request(ironwood_output: &str, seed: Option<&str>) -> String {
+    let (tree_hex, _) = ironwood_build::test_tree_fixture(1);
+    let seed = seed.map_or(String::new(), |seed| format!(r#","seed":"{seed}""#));
+    format!(
+        r#"{{"ironwood_build_version":1,"network":"regtest","target_height":10,
+                 "ironwood_tree":"{tree}"{seed},
+                 "inputs":[{{"txid":"{txid}","vout":0,"value_zatoshis":100000,"secret_key":"{sk}"}}],
+                 "ironwood_output":{ironwood_output}}}"#,
+        tree = tree_hex,
+        txid = "22".repeat(32),
+        sk = BUILD_TEST_SECRET_KEY,
+    )
+}
+
+#[cfg(feature = "ironwood-tx-build")]
+fn ironwood_bundle_of(
+    built: &Value,
+) -> orchard::Bundle<orchard::bundle::Authorized, zcash_protocol::value::ZatBalance> {
+    let bytes = hex::decode(built["transaction"].as_str().expect("transaction hex")).unwrap();
+    let tx = read_full_transaction(&bytes).expect("a whole transaction");
+    tx.ironwood_bundle().expect("an Ironwood bundle").clone()
+}
+
+#[test]
+#[cfg(feature = "ironwood-tx-build")]
+fn build_ironwood_transaction_moves_funds_to_the_internal_address() {
+    use orchard::keys::Scope;
+
+    let built = build_ironwood_value(&transparent_move_request(
+        r#"{"to_internal":true}"#,
+        Some(TEST_SEED_HEX),
+    ));
+    assert_eq!(built["status"], "ok", "{built}");
+    let moved = built["ironwood_output_zatoshis"].as_u64().unwrap();
+    assert_eq!(moved, 100_000 - built["fee_zatoshis"].as_u64().unwrap());
+
+    let bundle = ironwood_bundle_of(&built);
+    let fvk = ironwood_build::test_regtest_orchard_fvk(&hex::decode(TEST_SEED_HEX).unwrap());
+    let internal = fvk.to_ivk(Scope::Internal);
+    let external = fvk.to_ivk(Scope::External);
+
+    // ZIP 318: the internal change address, which only the internal key reads.
+    let received = bundle.decrypt_outputs_with_keys(&[internal.clone()]);
+    assert_eq!(received.len(), 1);
+    let (_, _, note, address, _) = &received[0];
+    assert_eq!(*address, fvk.address_at(0u32, Scope::Internal));
+    assert_eq!(note.value().inner(), moved);
+    assert!(bundle.decrypt_outputs_with_keys(&[external]).is_empty());
+
+    // The internal outgoing viewing key recovers it, as it does change.
+    let recovered = bundle.recover_outputs_with_ovks(&[fvk.to_ovk(Scope::Internal)]);
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(recovered[0].2.value().inner(), moved);
+    assert!(bundle
+        .recover_outputs_with_ovks(&[fvk.to_ovk(Scope::External)])
+        .is_empty());
+}
+
+#[test]
+#[cfg(feature = "ironwood-tx-build")]
+fn build_ironwood_transaction_quotes_a_move_to_the_internal_address() {
+    let request = transparent_move_request(r#"{"to_internal":true}"#, Some(TEST_SEED_HEX));
+    let quote = build_ironwood_value(&request.replacen("{", r#"{"quote_only":true,"#, 1));
+    let built = build_ironwood_value(&request);
+    assert_eq!(quote["status"], "ok", "{quote}");
+    assert_eq!(quote["quote_only"], true, "{quote}");
+    assert_eq!(quote["fee_zatoshis"], built["fee_zatoshis"]);
+}
+
+#[test]
+#[cfg(feature = "ironwood-tx-build")]
+fn build_ironwood_transaction_refuses_an_unusable_internal_output() {
+    let v = build_ironwood_value(&transparent_move_request(r#"{"to_internal":true}"#, None));
+    assert_eq!(v["category"], "invalid_request", "{v}");
+    assert!(
+        v["error"].as_str().unwrap().contains("needs the seed"),
+        "{v}"
+    );
+
+    let to = regtest_unified_address();
+    for output in [
+        format!(r#"{{"to_internal":true,"address":"{to}"}}"#),
+        format!(
+            r#"{{"to_internal":true,"outgoing_viewing_key":"{}"}}"#,
+            "00".repeat(32)
+        ),
+    ] {
+        let v = build_ironwood_value(&transparent_move_request(&output, Some(TEST_SEED_HEX)));
+        assert_eq!(v["category"], "invalid_request", "{v}");
+        assert!(v["error"].as_str().unwrap().contains("to_internal"), "{v}");
+    }
+
+    let v = build_ironwood_value(&transparent_move_request(
+        r#"{"to_internal":"yes"}"#,
+        Some(TEST_SEED_HEX),
+    ));
+    assert_eq!(v["category"], "invalid_request", "{v}");
+}
+
 #[test]
 #[cfg(feature = "ironwood-tx-build")]
 fn build_ironwood_transaction_is_deterministic_with_a_supplied_seed() {

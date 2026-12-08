@@ -66,10 +66,16 @@ struct ParsedOutput {
 }
 
 struct ParsedIronwoodOutput {
+    /// Empty when [Self::to_internal] is set.
     address: String,
     value: Option<u64>,
     memo: MemoBytes,
     ovk: Option<orchard::keys::OutgoingViewingKey>,
+    /// Pays the internal Ironwood address of the request's own account, with
+    /// its internal outgoing viewing key, both derived from the seed. ZIP 318
+    /// requires it of a migration: "The destination of a migration MUST be the
+    /// user's internal change address in the Ironwood pool".
+    to_internal: bool,
 }
 
 struct ParsedSaplingSpend {
@@ -228,16 +234,39 @@ fn parse_ironwood_output(raw: &Value, field: &str) -> Result<ParsedIronwoodOutpu
             &format!("{field} must be a JSON object"),
         ));
     }
-    let address = raw
-        .get("address")
-        .and_then(Value::as_str)
-        .ok_or_else(|| {
+    let to_internal = match raw.get("to_internal") {
+        None => false,
+        Some(v) => v.as_bool().ok_or_else(|| {
             err(
                 "invalid_request",
-                &format!("{field} address must be a string"),
+                &format!("{field} to_internal must be a boolean"),
             )
-        })?
-        .to_string();
+        })?,
+    };
+    let address = if to_internal {
+        // The address and the outgoing viewing key both come from the seed, so
+        // one given as well is a request that means two things.
+        if raw.get("address").is_some() || raw.get("outgoing_viewing_key").is_some() {
+            return Err(err(
+                "invalid_request",
+                &format!(
+                    "{field} pays the internal address with to_internal, so it takes \
+                     no address and no outgoing_viewing_key"
+                ),
+            ));
+        }
+        String::new()
+    } else {
+        raw.get("address")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                err(
+                    "invalid_request",
+                    &format!("{field} address must be a string"),
+                )
+            })?
+            .to_string()
+    };
     let value = match raw.get("value_zatoshis") {
         None => None,
         Some(_) => Some(read_zatoshis(raw, "value_zatoshis")?),
@@ -272,6 +301,7 @@ fn parse_ironwood_output(raw: &Value, field: &str) -> Result<ParsedIronwoodOutpu
         value,
         memo,
         ovk,
+        to_internal,
     })
 }
 
@@ -1020,10 +1050,10 @@ fn populate<P: Parameters + Copy>(
     }
 
     if let Some(ironwood_value) = ironwood_value {
-        let recipient = ironwood_recipient(&params, &builder, req, &req.ironwood_output)?;
+        let (recipient, ovk) = ironwood_destination(&params, &builder, req, &req.ironwood_output)?;
         builder
             .add_ironwood_output::<std::convert::Infallible>(
-                req.ironwood_output.ovk.clone(),
+                ovk,
                 recipient,
                 ironwood_value,
                 req.ironwood_output.memo.clone(),
@@ -1031,10 +1061,10 @@ fn populate<P: Parameters + Copy>(
             .map_err(|_| err("invalid_output", "could not add the Ironwood output"))?;
     }
     for output in &req.additional_ironwood_outputs {
-        let recipient = ironwood_recipient(&params, &builder, req, output)?;
+        let (recipient, ovk) = ironwood_destination(&params, &builder, req, output)?;
         builder
             .add_ironwood_output::<std::convert::Infallible>(
-                output.ovk.clone(),
+                ovk,
                 recipient,
                 zatoshis(
                     output.value.expect("additional outputs require a value"),
@@ -1783,6 +1813,52 @@ where
     }))
 }
 
+/// The receiver of an Ironwood output, and the outgoing viewing key its note
+/// is encrypted to.
+fn ironwood_destination<P: Parameters + Copy>(
+    params: &P,
+    builder: &Builder<P, ()>,
+    req: &ParsedRequest,
+    output: &ParsedIronwoodOutput,
+) -> Result<(orchard::Address, Option<orchard::keys::OutgoingViewingKey>), BuildError> {
+    if output.to_internal {
+        return internal_ironwood_destination(*params, req);
+    }
+    Ok((
+        ironwood_recipient(params, builder, req, output)?,
+        output.ovk.clone(),
+    ))
+}
+
+/// The account's internal Ironwood address and internal outgoing viewing key,
+/// the pair its Ironwood change is paid with. ZIP 229 adds no key type, so
+/// they are the Orchard key's.
+fn internal_ironwood_destination<P: Parameters + Copy>(
+    params: P,
+    req: &ParsedRequest,
+) -> Result<(orchard::Address, Option<orchard::keys::OutgoingViewingKey>), BuildError> {
+    use orchard::keys::{FullViewingKey, Scope};
+
+    let seed = req.seed.as_ref().ok_or_else(|| {
+        err(
+            "invalid_request",
+            "an output to the internal Ironwood address needs the seed it is \
+                 derived from",
+        )
+    })?;
+    let usk = UnifiedSpendingKey::from_seed(&params, seed, req.account).map_err(|_| {
+        err(
+            "derivation_error",
+            "could not derive a spending key from the seed",
+        )
+    })?;
+    let fvk = FullViewingKey::from(usk.orchard());
+    Ok((
+        fvk.address_at(0u32, Scope::Internal),
+        Some(fvk.to_ovk(Scope::Internal)),
+    ))
+}
+
 fn ironwood_recipient<P: Parameters + Copy>(
     params: &P,
     builder: &Builder<P, ()>,
@@ -1901,6 +1977,16 @@ pub(crate) fn test_regtest_unified_address(seed: &[u8]) -> String {
         )
         .expect("derive unified address");
     ua.encode(&params)
+}
+
+/// The Orchard full viewing key of [seed]'s first account on regtest, which
+/// views its Ironwood notes as well (ZIP 229).
+#[cfg(test)]
+pub(crate) fn test_regtest_orchard_fvk(seed: &[u8]) -> orchard::keys::FullViewingKey {
+    let params = regtest_params(None);
+    let usk =
+        UnifiedSpendingKey::from_seed(&params, seed, zip32::AccountId::ZERO).expect("derive usk");
+    orchard::keys::FullViewingKey::from(usk.orchard())
 }
 
 #[cfg(test)]

@@ -124,7 +124,7 @@ class Zip318TransferPlan {
     required this.orchardAnchorHex,
     required this.ironwoodAnchorHex,
     required this.observedTipHeight,
-    required this.recipientAddress,
+    this.recipientAddress,
     required this.parameters,
   });
 
@@ -146,7 +146,11 @@ class Zip318TransferPlan {
   /// The chain tip the wallet had scanned to when it drew the anchor.
   final int observedTipHeight;
 
-  final String recipientAddress;
+  /// Null, the default, pays the wallet's own internal Ironwood address, as
+  /// ZIP 318 requires: "The destination of a migration MUST be the user's
+  /// internal change address in the Ironwood pool". Any other address makes a
+  /// transfer that ZIP 318 does not allow.
+  final String? recipientAddress;
 
   final Zip318Parameters parameters;
 
@@ -174,7 +178,7 @@ class Zip318TransferPlan {
     required String orchardAnchorHex,
     required String ironwoodAnchorHex,
     required int observedTipHeight,
-    required String recipientAddress,
+    String? recipientAddress,
     int? activationHeight,
     Zip318Parameters parameters = Zip318Parameters.provisional,
   }) {

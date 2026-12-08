@@ -739,13 +739,14 @@ const String orchardFamilyEmptyTreeRootHex =
 
 /// [Zip318TransferPlan.forTransfer] with the anchor roots computed from the
 /// boundary tree state in [anchors], so the roots cannot drift from the
-/// height they are checked against.
+/// height they are checked against. Leave [recipientAddress] null for the
+/// internal address ZIP 318 requires: see [Zip318TransferPlan.recipientAddress].
 Zip318TransferPlan planNativeZip318Transfer({
   required Zip318ScheduledTransfer transfer,
   required Zip318FundingSelection funding,
   required Zip318BoundaryAnchors anchors,
   required int observedTipHeight,
-  required String recipientAddress,
+  String? recipientAddress,
   required String ufvk,
   required String network,
   int? activationHeight,

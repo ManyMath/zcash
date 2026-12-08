@@ -59,11 +59,16 @@ class ShieldingPreparedSend {
   bool get spendsCoinbase => selection.spendsCoinbase;
 }
 
+/// Shields [coins] into [destination], paying [toAddress], or with
+/// [toInternalAddress] the wallet's own internal Ironwood address, derived
+/// from [seedHex], and no [toAddress]. ZIP 318 requires the internal address of
+/// a migration, and a move of a wallet's own coins is one.
 ShieldingPreparedSend prepareNativeShieldingSend({
   required ZcashNetwork network,
   required ShieldingDestination destination,
   required TransparentCoinSet coins,
-  required String toAddress,
+  String toAddress = '',
+  bool toInternalAddress = false,
   required int targetHeight,
   required String Function(TrackedTransparentCoin coin) signingKeyForCoin,
   int? amountZatoshis,
@@ -87,7 +92,18 @@ ShieldingPreparedSend prepareNativeShieldingSend({
       '(ironwood-tx-build or sapling-spend-build), and it does not broadcast.',
     );
   }
-  if (toAddress.isEmpty) {
+  if (toInternalAddress) {
+    if (toAddress.isNotEmpty ||
+        destination != ShieldingDestination.ironwood ||
+        (seedHex ?? '').isEmpty) {
+      throw ShieldingException(
+        ShieldingRefusal.invalidRecipient,
+        'a shielding transaction to the internal address shields into '
+        'Ironwood, with the seed the address is derived from and no other '
+        'destination address',
+      );
+    }
+  } else if (toAddress.isEmpty) {
     throw ShieldingException(
       ShieldingRefusal.invalidRecipient,
       'a shielding transaction needs a destination address',
@@ -98,7 +114,8 @@ ShieldingPreparedSend prepareNativeShieldingSend({
   if (memo != null) {
     final refusal = zcashMemoRefusalReason(
       memo,
-      recipientCanCarryMemo: !zcashAddressIsTransparent(toAddress),
+      recipientCanCarryMemo:
+          toInternalAddress || !zcashAddressIsTransparent(toAddress),
       recipientDescription: 'transparent address',
     );
     if (refusal != null) {
@@ -159,10 +176,9 @@ ShieldingPreparedSend prepareNativeShieldingSend({
           regtestNu63ActivationHeight: regtestNu63ActivationHeight,
           anchor: ironwoodAnchor!,
           inputs: inputs,
-          ironwoodOutput: IronwoodBuildOutput(
-            address: toAddress,
-            memoHex: memoHex,
-          ),
+          ironwoodOutput: toInternalAddress
+              ? IronwoodBuildOutput.internal(memoHex: memoHex)
+              : IronwoodBuildOutput(address: toAddress, memoHex: memoHex),
           seedHex: seedHex,
           account: account,
           now: now,
@@ -208,11 +224,16 @@ ShieldingPreparedSend prepareNativeShieldingSend({
         regtestNu63ActivationHeight: regtestNu63ActivationHeight,
         anchor: ironwoodAnchor!,
         inputs: inputs,
-        ironwoodOutput: IronwoodBuildOutput(
-          address: toAddress,
-          valueZatoshis: selection.amountZatoshis,
-          memoHex: memoHex,
-        ),
+        ironwoodOutput: toInternalAddress
+            ? IronwoodBuildOutput.internal(
+                valueZatoshis: selection.amountZatoshis,
+                memoHex: memoHex,
+              )
+            : IronwoodBuildOutput(
+                address: toAddress,
+                valueZatoshis: selection.amountZatoshis,
+                memoHex: memoHex,
+              ),
         outputs: [
           if (selection.changeZatoshis > 0)
             TransparentBuildOutput(

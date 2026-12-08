@@ -1430,6 +1430,33 @@ void main() {
       expect(request['outputs'], isEmpty);
     });
 
+    test('asks for the internal address, and no address of its own, for an '
+        'output to the internal address', () {
+      final request = decode(
+        encodeIronwoodBuildRequest(
+          network: 'regtest',
+          targetHeight: 10,
+          anchor: const IronwoodAnchorSource.tree('abcd'),
+          inputs: inputs,
+          ironwoodOutput: const IronwoodBuildOutput.internal(
+            valueZatoshis: 90000,
+            memoHex: 'aa',
+          ),
+          seedHex: _seed,
+        ),
+      );
+      expect(request['ironwood_output'], {
+        'to_internal': true,
+        'value_zatoshis': 90000,
+        'memo': 'aa',
+      });
+      expect(const IronwoodBuildOutput.internal().isInternal, isTrue);
+      expect(
+        const IronwoodBuildOutput(address: 'uregtest1x').isInternal,
+        isFalse,
+      );
+    });
+
     test('carries the current time only when one is given', () {
       String encode({int? currentUnixTime}) => encodeIronwoodBuildRequest(
         network: 'regtest',
@@ -1786,6 +1813,33 @@ void main() {
       );
       expect(request['ironwood_output'], {
         'address': 'uregtest1self',
+        'value_zatoshis': denomination,
+      });
+    });
+
+    test('pays the internal address, as ZIP 318 requires, when the plan names '
+        'no recipient', () {
+      final plan = Zip318TransferPlan.forTransfer(
+        transfer: scheduled,
+        funding: Zip318FundingSelection.select(
+          transfer: scheduled,
+          notes: [scannedOrchardNote(denomination + fee)],
+        ),
+        anchorHeight: 3428352,
+        orchardAnchorHex: 'cd' * 32,
+        ironwoodAnchorHex: 'ef' * 32,
+        observedTipHeight: 3428599,
+      );
+      expect(plan.recipientAddress, isNull);
+      final request = decode(
+        encodeZip318MigrationRequest(
+          network: 'main',
+          plan: plan,
+          seedHex: '00' * 32,
+        ),
+      );
+      expect(request['ironwood_output'], {
+        'to_internal': true,
         'value_zatoshis': denomination,
       });
     });
@@ -2483,6 +2537,39 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('shielding to the internal address refuses what it cannot derive or '
+        'what names another destination', () {
+      ShieldingPreparedSend shield({
+        ShieldingDestination destination = ShieldingDestination.ironwood,
+        String toAddress = '',
+        String? seedHex = _seed,
+      }) => prepareNativeShieldingSend(
+        network: ZcashNetwork.regtest,
+        destination: destination,
+        coins: TransparentCoinSet.fromUtxos(
+          utxos: const [],
+          chainHeight: 500,
+          coinbaseOutpoints: const {},
+        ),
+        toAddress: toAddress,
+        toInternalAddress: true,
+        targetHeight: 501,
+        signingKeyForCoin: (coin) => '11' * 32,
+        seedHex: seedHex,
+        allowExperimentalBuild: true,
+      );
+      final refused = throwsA(
+        isA<ShieldingException>().having(
+          (e) => e.refusal,
+          'refusal',
+          ShieldingRefusal.invalidRecipient,
+        ),
+      );
+      expect(() => shield(seedHex: null), refused);
+      expect(() => shield(toAddress: 'uregtest1example'), refused);
+      expect(() => shield(destination: ShieldingDestination.sapling), refused);
     });
 
     test('shielding refuses without the experimental opt-in', () {
