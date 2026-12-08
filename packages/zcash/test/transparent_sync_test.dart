@@ -139,6 +139,30 @@ void main() {
             ),
         );
       final ranges = <(int, int)>[];
+
+      // When the history of its address already holds that spend, no block
+      // between is read.
+      requestedHeights.clear();
+      final known = await fetchTransparentRefresh(
+        state: state,
+        latestBlock: () async => BlockID()..height = Int64(3090),
+        fetchUtxos: (_) async => const [],
+        fetchBlockAtHeight: (height) async {
+          requestedHeights.add(height);
+          return height == 90 ? block : later(height);
+        },
+        fetchRange: (start, end) async {
+          ranges.add((start, end));
+          return [
+            for (var height = start; height <= end; height++) later(height),
+          ];
+        },
+        knownSpentOutpoints: {'${'11' * 32}:0'},
+      );
+      expect(ranges, isEmpty);
+      expect(requestedHeights, [90, 3090]);
+      expect(known.observedSpends, isEmpty);
+
       requestedHeights.clear();
       final second = await fetchTransparentRefresh(
         state: state,

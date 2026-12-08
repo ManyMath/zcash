@@ -14,6 +14,7 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
   required Future<List<CompactBlock>> Function(int start, int end) fetchRange,
   int maxRangeSize = 1000,
   int maxUtxos = 10000,
+  Set<String> knownSpentOutpoints = const {},
 }) async {
   if (state.addresses.isEmpty) {
     throw const ZcashModelException(
@@ -48,7 +49,9 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
   // large. A block read for them is let go, with its hash kept if it holds
   // one. An output that is still unspent was spent in none of them, and
   // one that was received and spent since is in the history the wallet
-  // reads by address.
+  // reads by address. That history also holds the spends of most outputs
+  // the node no longer has: those in [knownSpentOutpoints] are not looked
+  // for, and with all of them known no block between is read.
   final requiredHeights = <int>{
     chainHeight,
     ?previousHeight,
@@ -64,7 +67,8 @@ Future<ZcashTransparentRefresh> fetchTransparentRefresh({
   final relevantOutpoints = <String>{
     for (final output in state.outputs)
       if (output.spendState == ZcashTransparentSpendState.unspent &&
-          !unspentAtTip.contains(output.outpoint))
+          !unspentAtTip.contains(output.outpoint) &&
+          !knownSpentOutpoints.contains(output.outpoint))
         output.outpoint,
   };
   final foundSpends = <String>{};
@@ -199,6 +203,7 @@ Future<ZcashTransparentRefresh> fetchTransparentRefreshFromLightwalletd({
   required LightwalletdClient client,
   int maxRangeSize = 1000,
   int maxUtxos = 10000,
+  Set<String> knownSpentOutpoints = const {},
 }) => fetchTransparentRefresh(
   state: state,
   latestBlock: client.getLatestBlock,
@@ -215,6 +220,7 @@ Future<ZcashTransparentRefresh> fetchTransparentRefreshFromLightwalletd({
       .toList(),
   maxRangeSize: maxRangeSize,
   maxUtxos: maxUtxos,
+  knownSpentOutpoints: knownSpentOutpoints,
 );
 
 Future<void> refreshTransparentStateFromLightwalletd({
