@@ -459,6 +459,8 @@ void main() {
       keptFrom: first.toJson(),
     );
     expect(behind.witnessedThrough, isNull);
+    // Nor with the witnesses that were rooted there.
+    expect(_witnesses(behind).values, everyElement(isNull));
     // A document of a build that kept none has no such field.
     expect(
       _wallet(through: 150).toJson().containsKey('witness_cursor'),

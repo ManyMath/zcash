@@ -39,6 +39,10 @@ class ZcashWalletSyncState {
                witnessCursor.nextHeight <= cursor.nextHeight
            ? witnessCursor
            : null {
+    // The witnesses go with the position they were rooted at.
+    if (witnessCursor != null && _witnessCursor == null) {
+      ironwood.replaceWitnesses(const {});
+    }
     _checkPositions();
   }
 
