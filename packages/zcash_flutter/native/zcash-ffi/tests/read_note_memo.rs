@@ -149,3 +149,110 @@ fn one_read_with_another_wallets_key_gives_nothing() {
     assert_eq!(all["status"], "ok", "{all}");
     assert_eq!(all["outputs"], serde_json::json!([]));
 }
+
+/// A v5 transaction with one Sapling output of `value`, with `memo`, to the
+/// TEST_SEED_HEX account's default Sapling address. Its proof and binding
+/// signature are zeros: the reader decrypts it and verifies nothing.
+fn sapling_payment_hex(value: u64, memo: &[u8]) -> String {
+    use rand::rand_core::UnwrapErr;
+    use rand::rngs::SysRng;
+    use sapling::note_encryption::{sapling_note_encryption, SaplingDomain};
+    use sapling::value::{NoteValue, ValueCommitTrapdoor, ValueCommitment};
+    use sapling::Rseed;
+    use zcash_keys::keys::UnifiedSpendingKey;
+    use zcash_note_encryption::Domain;
+    use zcash_protocol::consensus::Network;
+
+    let seed = hex::decode(TEST_SEED_HEX).expect("seed hex");
+    let usk = UnifiedSpendingKey::from_seed(&Network::TestNetwork, &seed, zip32::AccountId::ZERO)
+        .expect("spending key");
+    let dfvk = usk.sapling().to_diversifiable_full_viewing_key();
+    let note = sapling::Note::from_parts(
+        dfvk.default_address().1,
+        NoteValue::from_raw(value),
+        Rseed::AfterZip212([7u8; 32]),
+    );
+    let mut rng = UnwrapErr(SysRng);
+    let cv = ValueCommitment::derive(
+        NoteValue::from_raw(value),
+        ValueCommitTrapdoor::random(&mut rng),
+    );
+    let cmu = note.cmu();
+    let mut plaintext_memo = [0u8; 512];
+    plaintext_memo[..memo.len()].copy_from_slice(memo);
+    let encryptor = sapling_note_encryption(None, note, plaintext_memo, &mut rng);
+
+    let mut tx = Vec::new();
+    tx.extend_from_slice(&0x8000_0005u32.to_le_bytes()); // v5, overwintered
+    tx.extend_from_slice(&0x26A7_270Au32.to_le_bytes()); // v5 version group
+    tx.extend_from_slice(&0xC2D6_D0B4u32.to_le_bytes()); // NU5 branch id
+    tx.extend_from_slice(&0u32.to_le_bytes()); // lock time
+    tx.extend_from_slice(&0u32.to_le_bytes()); // expiry height
+    tx.push(0); // transparent inputs
+    tx.push(0); // transparent outputs
+    tx.push(0); // Sapling spends
+    tx.push(1); // Sapling outputs
+    tx.extend_from_slice(&cv.to_bytes());
+    tx.extend_from_slice(&cmu.to_bytes());
+    tx.extend_from_slice(&SaplingDomain::epk_bytes(encryptor.epk()).0);
+    tx.extend_from_slice(encryptor.encrypt_note_plaintext().as_ref());
+    tx.extend_from_slice(&encryptor.encrypt_outgoing_plaintext(&cv, &cmu, &mut rng));
+    tx.extend_from_slice(&0i64.to_le_bytes()); // Sapling value balance
+    tx.extend_from_slice(&[0u8; 192]); // output proof
+    tx.extend_from_slice(&[0u8; 64]); // binding signature
+    tx.push(0); // Orchard actions
+    hex::encode(tx)
+}
+
+/// Reads the outputs of `tx` with one call, or, given a pool and an index,
+/// that output alone.
+fn read_built(tx: &str, ufvk: &str, output: Option<(&str, usize)>) -> Value {
+    let selected = output.map_or(String::new(), |(pool, index)| {
+        format!(r#","pool":"{pool}","output_index":{index}"#)
+    });
+    let c = cptr(&format!(
+        r#"{{"memo_read_version":1,"network":"regtest","transaction":"{tx}",
+             "ufvk":"{ufvk}","mined_height":10{selected}}}"#
+    ));
+    result_value(match output {
+        Some(_) => zcash_ffi::zcash_ffi_read_note_memo(c.as_ptr()),
+        None => zcash_ffi::zcash_ffi_read_transaction_memos(c.as_ptr()),
+    })
+}
+
+#[test]
+fn one_read_gives_a_sapling_output_as_reading_it_alone_does() {
+    let ufvk = regtest_ufvk();
+    let tx = sapling_payment_hex(1000, b"a sapling note");
+    let all = read_built(&tx, &ufvk, None);
+    assert_eq!(all["status"], "ok", "{all}");
+    let outputs = all["outputs"].as_array().expect("outputs");
+    assert_eq!(outputs.len(), 1, "{all}");
+
+    let mut one = read_built(&tx, &ufvk, Some(("sapling", 0)));
+    let envelope = one.as_object_mut().unwrap();
+    envelope.remove("status");
+    envelope.remove("ffi_result_version");
+    assert_eq!(outputs[0], one);
+    assert_eq!(outputs[0]["pool"], "sapling");
+    assert_eq!(outputs[0]["value_zatoshis"], 1000);
+    assert_eq!(outputs[0]["memo"], hex::encode(b"a sapling note"));
+}
+
+#[test]
+fn an_output_worth_more_than_a_transaction_can_hold_is_left_out() {
+    // Decryption does not check the value, and upstream's `note_value`
+    // panics on it, which aborted the process across the FFI boundary.
+    let ufvk = regtest_ufvk();
+    for value in [21_000_000 * 100_000_000 + 1, u64::MAX] {
+        let tx = sapling_payment_hex(value, b"too much");
+        let all = read_built(&tx, &ufvk, None);
+        assert_eq!(all["status"], "ok", "{all}");
+        assert_eq!(all["outputs"], serde_json::json!([]), "{all}");
+        for pool in ["sapling", "ironwood"] {
+            let one = read_built(&tx, &ufvk, Some((pool, 0)));
+            assert_eq!(one["status"], "ok", "{one}");
+            assert_eq!(one["outcome"], "not_for_this_key", "{one}");
+        }
+    }
+}

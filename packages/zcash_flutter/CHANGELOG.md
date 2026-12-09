@@ -1,5 +1,10 @@
 ## Unreleased
 
+- `readNativeNoteMemo` no longer aborts the process when asked for a Sapling
+  output whose value is above the most a transaction can hold, which only a
+  forged transaction has: the value check panicked across the FFI boundary.
+  Such an output, in any pool, is now left out, by `readNativeTransactionMemos`
+  as well.
 - `readNativeTransactionMemos` reads every output of a transaction that a
   key opens, with its memo, from one decryption of the transaction.
   `readNativeNoteMemo` decrypts the whole transaction to read one output.

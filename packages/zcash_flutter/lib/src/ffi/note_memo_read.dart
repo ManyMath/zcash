@@ -44,11 +44,14 @@ ZcashNoteMemo? readNativeNoteMemo({
 }
 
 /// Every output of the transaction that [ufvk] opens, with its memo, from one
-/// decryption of it: those paid to the key's account, and those encrypted to
-/// its outgoing viewing keys, which are its own payments and its change. The
-/// Sapling outputs come first, then the Orchard and the Ironwood actions, each
-/// pool's in the order of the transaction. Reading each output with
-/// [readNativeNoteMemo] decrypts the whole transaction each time.
+/// decryption of it: those paid to the key's account, its change among them,
+/// and its payments to others, which are encrypted to its outgoing viewing
+/// keys. The Sapling outputs come first, then the Orchard and the Ironwood
+/// actions, each pool's in the order of the transaction. Reading each output
+/// with [readNativeNoteMemo] decrypts the whole transaction each time.
+///
+/// An output whose value is above the most a transaction can hold is in no
+/// valid transaction, and is left out, here and by [readNativeNoteMemo].
 ///
 /// [minedHeight] selects ZIP 212 enforcement; supply it for mined txs.
 List<ZcashNoteMemo> readNativeTransactionMemos({

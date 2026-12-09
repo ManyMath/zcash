@@ -7,6 +7,7 @@ use zcash_client_backend::decrypt_transaction;
 use zcash_keys::keys::UnifiedFullViewingKey;
 use zcash_primitives::transaction::Transaction;
 use zcash_protocol::consensus::{BlockHeight, MainNetwork, NetworkType, Parameters, TestNetwork};
+use zcash_protocol::value::Zatoshis;
 
 const MEMO_READ_VERSION: u64 = 1;
 
@@ -201,34 +202,40 @@ fn decrypt_outputs<P: Parameters>(
     ufvks.insert(0u32, ufvk);
     let decrypted = decrypt_transaction(params, mined_height, None, tx, &ufvks);
 
-    let sapling = decrypted
-        .sapling_outputs()
-        .iter()
-        .map(|output| DecryptedOutput {
+    let sapling = decrypted.sapling_outputs().iter().filter_map(|output| {
+        Some(DecryptedOutput {
             pool: "sapling",
             index: output.index(),
-            value_zatoshis: u64::from(output.note_value()),
+            value_zatoshis: in_range(output.note().value().inner())?,
             memo: output.memo().as_slice().to_vec(),
-        });
-    let orchard = decrypted
-        .orchard_outputs()
-        .iter()
-        .map(|output| DecryptedOutput {
+        })
+    });
+    let orchard = decrypted.orchard_outputs().iter().filter_map(|output| {
+        Some(DecryptedOutput {
             pool: "orchard",
             index: output.index(),
-            value_zatoshis: output.note().0.value().inner(),
+            value_zatoshis: in_range(output.note().0.value().inner())?,
             memo: output.memo().as_slice().to_vec(),
-        });
-    let ironwood = decrypted
-        .ironwood_outputs()
-        .iter()
-        .map(|output| DecryptedOutput {
+        })
+    });
+    let ironwood = decrypted.ironwood_outputs().iter().filter_map(|output| {
+        Some(DecryptedOutput {
             pool: "ironwood",
             index: output.index(),
-            value_zatoshis: output.note().0.value().inner(),
+            value_zatoshis: in_range(output.note().0.value().inner())?,
             memo: output.memo().as_slice().to_vec(),
-        });
+        })
+    });
     sapling.chain(orchard).chain(ironwood).collect()
+}
+
+/// The value of a decrypted note, or none when it is above the most a
+/// transaction can hold. Decryption does not check the value, and the
+/// transaction comes from a server: an output with such a value is in no
+/// valid transaction, so it is left out where reading it would panic in
+/// `note_value` or give a value the Dart side cannot hold.
+fn in_range(value: u64) -> Option<u64> {
+    Zatoshis::from_u64(value).ok().map(u64::from)
 }
 
 /// ZIP 302's empty memo: `0xF6` followed by zero padding.
