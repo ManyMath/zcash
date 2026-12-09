@@ -3170,6 +3170,113 @@ fn build_ironwood_transaction_refuses_an_unusable_internal_output() {
     assert_eq!(v["category"], "invalid_request", "{v}");
 }
 
+/// Another wallet's seed: the 64 bytes 0x40..0x7f.
+#[cfg(feature = "ironwood-tx-build")]
+const OTHER_SEED_HEX: &str = "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f\
+         606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f";
+
+/// A payment of 600000 zatoshis with the memo "Hello" from the test seed's
+/// Ironwood note of [MIXED_INPUT] to the Unified Address of [OTHER_SEED_HEX],
+/// with the Ironwood output as `output_fields` add to it.
+#[cfg(feature = "ironwood-tx-build")]
+fn ironwood_payment_to_another_wallet(output_fields: &str) -> String {
+    let to = ironwood_build::test_regtest_unified_address(&hex::decode(OTHER_SEED_HEX).unwrap());
+    let (ironwood_spend, tree_hex) = ironwood_spend_fixture(MIXED_INPUT, 0x95);
+    format!(
+        r#"{{"ironwood_build_version":1,"network":"regtest","target_height":10,
+             "ironwood_tree":"{tree_hex}","ironwood_change_zatoshis":390000,
+             {ironwood_spend},
+             "ironwood_output":{{"address":"{to}","value_zatoshis":600000,
+               "memo":"48656c6c6f"{output_fields}}}}}"#,
+    )
+}
+
+#[test]
+#[cfg(feature = "ironwood-tx-build")]
+fn an_ironwood_payment_is_encrypted_to_the_senders_outgoing_viewing_key() {
+    use orchard::keys::Scope;
+
+    let built = build_ironwood_value(&ironwood_payment_to_another_wallet(""));
+    assert_eq!(built["status"], "ok", "{built}");
+    let bundle = ironwood_bundle_of(&built);
+    let sender = ironwood_build::test_regtest_orchard_fvk(&hex::decode(TEST_SEED_HEX).unwrap());
+    let recipient = ironwood_build::test_regtest_orchard_fvk(&hex::decode(OTHER_SEED_HEX).unwrap());
+
+    // The recipient reads the payment, as before.
+    let received = bundle.decrypt_outputs_with_keys(&[recipient.to_ivk(Scope::External)]);
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].2.value().inner(), 600_000);
+
+    // The sender's external outgoing viewing key recovers the payment with
+    // its memo, and the internal one the change, as a wallet reads them from
+    // the chain once it is restored from its seed.
+    let paid = bundle.recover_outputs_with_ovks(&[sender.to_ovk(Scope::External)]);
+    assert_eq!(paid.len(), 1);
+    assert_eq!(paid[0].2.value().inner(), 600_000);
+    assert_eq!(paid[0].4[..5], *b"Hello");
+    let change = bundle.recover_outputs_with_ovks(&[sender.to_ovk(Scope::Internal)]);
+    assert_eq!(change.len(), 1);
+    assert_eq!(change[0].2.value().inner(), 390_000);
+
+    // So the backend's memo reader gives the sender the memo it paid.
+    let ufvk = account_ufvk(&cptr("regtest"));
+    let tx_hex = built["transaction"].as_str().unwrap();
+    let memos: Vec<Value> = (0..bundle.actions().len())
+        .map(|index| {
+            read_memo_value(&format!(
+                r#"{{"memo_read_version":1,"network":"regtest","transaction":"{tx_hex}",
+                     "pool":"ironwood","output_index":{index},"ufvk":"{ufvk}",
+                     "regtest_nu63_activation_height":1}}"#
+            ))
+        })
+        .filter(|v| v["outcome"] == "decrypted" && !v["memo"].is_null())
+        .collect();
+    assert_eq!(memos.len(), 1, "{memos:?}");
+    assert_eq!(memos[0]["memo"], "48656c6c6f");
+    assert_eq!(memos[0]["value_zatoshis"], 600_000);
+}
+
+#[test]
+#[cfg(feature = "ironwood-tx-build")]
+fn an_ironwood_payment_keeps_an_outgoing_viewing_key_of_its_own() {
+    use orchard::keys::Scope;
+
+    let own = orchard::keys::OutgoingViewingKey::from([0x42; 32]);
+    let built = build_ironwood_value(&ironwood_payment_to_another_wallet(&format!(
+        r#","outgoing_viewing_key":"{}""#,
+        "42".repeat(32)
+    )));
+    assert_eq!(built["status"], "ok", "{built}");
+    let bundle = ironwood_bundle_of(&built);
+    let sender = ironwood_build::test_regtest_orchard_fvk(&hex::decode(TEST_SEED_HEX).unwrap());
+    assert_eq!(bundle.recover_outputs_with_ovks(&[own]).len(), 1);
+    assert!(bundle
+        .recover_outputs_with_ovks(&[sender.to_ovk(Scope::External)])
+        .is_empty());
+}
+
+#[test]
+#[cfg(feature = "ironwood-tx-build")]
+fn a_shielding_payment_without_the_seed_carries_no_outgoing_viewing_key() {
+    use orchard::keys::Scope;
+
+    // Transparent coins signed with their own keys: no account key to use.
+    let to = ironwood_build::test_regtest_unified_address(&hex::decode(OTHER_SEED_HEX).unwrap());
+    let built = build_ironwood_value(&transparent_move_request(
+        &format!(r#"{{"address":"{to}"}}"#),
+        None,
+    ));
+    assert_eq!(built["status"], "ok", "{built}");
+    let bundle = ironwood_bundle_of(&built);
+    let sender = ironwood_build::test_regtest_orchard_fvk(&hex::decode(TEST_SEED_HEX).unwrap());
+    assert!(bundle
+        .recover_outputs_with_ovks(&[
+            sender.to_ovk(Scope::External),
+            sender.to_ovk(Scope::Internal),
+        ])
+        .is_empty());
+}
+
 #[test]
 #[cfg(feature = "ironwood-tx-build")]
 fn build_ironwood_transaction_is_deterministic_with_a_supplied_seed() {

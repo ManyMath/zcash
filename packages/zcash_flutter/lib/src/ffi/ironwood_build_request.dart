@@ -16,6 +16,10 @@ class IronwoodBuildOutput {
 
   final String? memoHex;
 
+  /// The key the output is encrypted to for its sender. `null` encrypts it
+  /// to the external outgoing viewing key of the account the request's seed
+  /// derives, so that the wallet can read what it paid from the chain; a
+  /// request without a seed then gives it none.
   final String? outgoingViewingKeyHex;
 
   const IronwoodBuildOutput({

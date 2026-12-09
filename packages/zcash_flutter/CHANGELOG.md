@@ -1,5 +1,10 @@
 ## Unreleased
 
+- A payment to an Ironwood address is encrypted to the external outgoing
+  viewing key of the account the request's seed derives when it names no
+  key of its own, as a Sapling payment is, so a wallet restored from its
+  seed reads what it paid and the memo with it. A request without a seed,
+  which spends only transparent coins, still gives its payment no key.
 - `buildNativeZip318Transfer` builds and proves a planned ZIP 318 transfer.
   `encodeZip318MigrationRequest` takes the regtest NU6.3 activation height:
   without it a regtest transfer was signed for a chain on which NU6.3 never

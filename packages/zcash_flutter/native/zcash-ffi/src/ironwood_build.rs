@@ -1824,9 +1824,37 @@ fn ironwood_destination<P: Parameters + Copy>(
     if output.to_internal {
         return internal_ironwood_destination(*params, req);
     }
-    Ok((
-        ironwood_recipient(params, builder, req, output)?,
-        output.ovk.clone(),
+    let recipient = ironwood_recipient(params, builder, req, output)?;
+    let ovk = match &output.ovk {
+        Some(ovk) => Some(ovk.clone()),
+        None => external_ironwood_ovk(*params, req)?,
+    };
+    Ok((recipient, ovk))
+}
+
+/// The account's external outgoing viewing key, which a payment to an
+/// Ironwood address is encrypted to when its request names no key, so that
+/// the wallet can read what it paid from the chain, as it can a Sapling
+/// payment's. ZIP 229 adds no key type, so it is the Orchard key's. A
+/// request without the seed, which spends only transparent coins that it
+/// signs with their own keys, has no account key: its payment carries none.
+fn external_ironwood_ovk<P: Parameters + Copy>(
+    params: P,
+    req: &ParsedRequest,
+) -> Result<Option<orchard::keys::OutgoingViewingKey>, BuildError> {
+    use orchard::keys::{FullViewingKey, Scope};
+
+    let Some(seed) = req.seed.as_ref() else {
+        return Ok(None);
+    };
+    let usk = UnifiedSpendingKey::from_seed(&params, seed, req.account).map_err(|_| {
+        err(
+            "derivation_error",
+            "could not derive the Ironwood outgoing viewing key from the seed",
+        )
+    })?;
+    Ok(Some(
+        FullViewingKey::from(usk.orchard()).to_ovk(Scope::External),
     ))
 }
 
