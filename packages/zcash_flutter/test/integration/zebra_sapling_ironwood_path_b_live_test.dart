@@ -482,7 +482,6 @@ void main() {
         network: ZcashNetwork.regtest,
         scan: spendScan,
         output: saplingOutput,
-        ironwoodChangeAddress: kIronwoodProofUnifiedAddress,
         targetHeight: pathBHeight + 1,
         expiryHeight: pathBHeight + 41,
         seedHex: _testSeedHex,

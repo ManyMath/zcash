@@ -288,10 +288,13 @@ SaplingPreparedPayment prepareNativeSaplingPayment({
 
 /// Plans, quotes, and builds one post-NU6.3 payment funded by Ironwood notes.
 /// Address decoding and receiver selection must already have produced [output].
+///
+/// Its change is paid to the wallet's internal Ironwood address, which the
+/// native builder derives from [seedHex], with the internal outgoing viewing
+/// key, whichever pool [output] pays.
 IronwoodPreparedPayment prepareNativeIronwoodPayment({
   required ZcashScanResult scan,
   required ProposalOutput output,
-  required String ironwoodChangeAddress,
   required int targetHeight,
   required int expiryHeight,
   ZcashNetwork network = ZcashNetwork.mainnet,
@@ -323,14 +326,6 @@ IronwoodPreparedPayment prepareNativeIronwoodPayment({
     throw StateError(
       'prepareNativeIronwoodPayment is native-backed; set '
       'allowExperimentalIronwoodBuild: true to opt in',
-    );
-  }
-  if (output.actualOutputPool != ProposalOutputPool.ironwood &&
-      ironwoodChangeAddress.isEmpty) {
-    throw ArgumentError.value(
-      ironwoodChangeAddress,
-      'ironwoodChangeAddress',
-      'a non-Ironwood payment requires the wallet Ironwood change address',
     );
   }
   final addressNetwork = switch (network) {
@@ -417,11 +412,10 @@ IronwoodPreparedPayment prepareNativeIronwoodPayment({
             anchorHex: anchor,
             ironwoodSpends: spendNotes(notes, anchor),
             outputs: paymentOutputs(),
-            ironwoodOutput: IronwoodBuildOutput(
-              address: output.actualOutputPool == ProposalOutputPool.ironwood
-                  ? output.receiverAddress
-                  : ironwoodChangeAddress,
-            ),
+            ironwoodOutput:
+                output.actualOutputPool == ProposalOutputPool.ironwood
+                ? IronwoodBuildOutput(address: output.receiverAddress)
+                : const IronwoodBuildOutput.internal(),
             provingParameters: provingParameters,
           ),
         )
@@ -435,11 +429,13 @@ IronwoodPreparedPayment prepareNativeIronwoodPayment({
       anchorHex: plan.anchorHex,
       ironwoodSpends: spendNotes(plan.notes, plan.anchorHex),
       outputs: paymentOutputs(),
-      ironwoodOutput: IronwoodBuildOutput(
-        address: paysIronwood ? output.receiverAddress : ironwoodChangeAddress,
-        valueZatoshis: paysIronwood ? plan.amountZatoshis : plan.changeZatoshis,
-        memoHex: paysIronwood ? _memoHex(output.memo) : null,
-      ),
+      ironwoodOutput: paysIronwood
+          ? IronwoodBuildOutput(
+              address: output.receiverAddress,
+              valueZatoshis: plan.amountZatoshis,
+              memoHex: _memoHex(output.memo),
+            )
+          : IronwoodBuildOutput.internal(valueZatoshis: plan.changeZatoshis),
       ironwoodChangeZatoshis: paysIronwood && plan.changeZatoshis > 0
           ? plan.changeZatoshis
           : null,
@@ -450,10 +446,11 @@ IronwoodPreparedPayment prepareNativeIronwoodPayment({
 }
 
 /// Plans and builds one exact transaction for an ordered set of recipients.
+/// Its change is paid to the wallet's internal Ironwood address, as that of
+/// [prepareNativeIronwoodPayment] is.
 IronwoodPreparedPayments prepareNativeIronwoodPayments({
   required ZcashScanResult scan,
   required List<ProposalOutput> outputs,
-  required String ironwoodChangeAddress,
   required int targetHeight,
   required int expiryHeight,
   ZcashNetwork network = ZcashNetwork.mainnet,
@@ -546,10 +543,7 @@ IronwoodPreparedPayments prepareNativeIronwoodPayments({
       for (final output in ironwoodPayments) buildOutput(output),
     ];
     final primary = paymentOutputs.isEmpty
-        ? IronwoodBuildOutput(
-            address: ironwoodChangeAddress,
-            valueZatoshis: changeZatoshis,
-          )
+        ? IronwoodBuildOutput.internal(valueZatoshis: changeZatoshis)
         : paymentOutputs.first;
     return IronwoodPaymentNativeRequest(
       targetHeight: targetHeight,

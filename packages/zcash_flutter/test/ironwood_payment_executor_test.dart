@@ -442,7 +442,6 @@ void main() {
     final prepared = prepareNativeIronwoodPayment(
       scan: _scan(),
       output: output,
-      ironwoodChangeAddress: 'unused-for-Ironwood-destination',
       targetHeight: 301,
       expiryHeight: 340,
       network: ZcashNetwork.regtest,
@@ -604,7 +603,6 @@ void main() {
     final prepared = prepareNativeIronwoodPayments(
       scan: _scan(),
       outputs: [ironwood, repeatedIronwood, sapling, transparent],
-      ironwoodChangeAddress: 'uregtest1-wallet-change',
       targetHeight: 301,
       expiryHeight: 340,
       network: ZcashNetwork.regtest,
@@ -663,7 +661,6 @@ void main() {
       final prepared = prepareNativeIronwoodPayment(
         scan: _scan(),
         output: output,
-        ironwoodChangeAddress: 'uregtest1-wallet-change',
         targetHeight: 301,
         expiryHeight: 340,
         network: ZcashNetwork.regtest,
@@ -677,11 +674,27 @@ void main() {
       expect(backend.quotes, isNotEmpty);
       expect(backend.builds.single.outputs.single.address, destination.address);
       expect(backend.builds.single.outputs.single.valueZatoshis, 50000);
-      expect(
-        backend.builds.single.ironwoodOutput.address,
-        'uregtest1-wallet-change',
-      );
+      // The change, to the wallet's internal address.
+      expect(backend.builds.single.ironwoodOutput.isInternal, isTrue);
+      expect(backend.builds.single.ironwoodOutput.address, isNull);
       expect(backend.builds.single.ironwoodOutput.valueZatoshis, 40000);
+      for (final quote in backend.quotes) {
+        expect(quote.ironwoodOutput.isInternal, isTrue);
+      }
+
+      // So it is with a batch.
+      final batchBackend = _Backend();
+      final batch = prepareNativeIronwoodPayments(
+        scan: _scan(),
+        outputs: [output],
+        targetHeight: 301,
+        expiryHeight: 340,
+        network: ZcashNetwork.regtest,
+        backend: batchBackend,
+      );
+      expect(batch.plan.changeZatoshis, 40000);
+      expect(batchBackend.builds.single.ironwoodOutput.isInternal, isTrue);
+      expect(batchBackend.builds.single.ironwoodOutput.valueZatoshis, 40000);
       expect(
         prepared.plan.inputZatoshis,
         prepared.plan.amountZatoshis +
@@ -700,7 +713,6 @@ void main() {
           destination.receiver,
           amountZatoshis: 90000,
         ),
-        ironwoodChangeAddress: 'uregtest1-wallet-change',
         targetHeight: 301,
         expiryHeight: 340,
         network: ZcashNetwork.regtest,
@@ -723,7 +735,6 @@ void main() {
             amountZatoshis: 90000,
           ),
         ],
-        ironwoodChangeAddress: 'uregtest1-wallet-change',
         targetHeight: 301,
         expiryHeight: 340,
         network: ZcashNetwork.regtest,
@@ -770,7 +781,6 @@ void main() {
         'zregtestExactSaplingReceiver',
         ZcashAddressReceiverType.sapling,
       ),
-      ironwoodChangeAddress: 'uregtest1-wallet-change',
       targetHeight: 301,
       expiryHeight: 340,
       network: ZcashNetwork.regtest,
