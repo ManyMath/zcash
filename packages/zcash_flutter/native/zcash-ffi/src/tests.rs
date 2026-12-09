@@ -2845,6 +2845,66 @@ fn read_note_memo_refuses_an_invalid_ufvk() {
     assert_eq!(v["category"], "invalid_ufvk");
 }
 
+fn read_transaction_memos_value(request: &str) -> Value {
+    let c = cptr(request);
+    result_value(zcash_ffi_read_transaction_memos(c.as_ptr()))
+}
+
+#[test]
+fn read_transaction_memos_refuses_what_read_note_memo_refuses() {
+    let ufvk = account_ufvk(&cptr("regtest"));
+    let (tx_hex, _) = build_v5_tx_hex(1, 1);
+    for (request, category) in [
+        (
+            format!(
+                r#"{{"memo_read_version":999,"network":"regtest","transaction":"{tx_hex}",
+                     "ufvk":"{ufvk}"}}"#
+            ),
+            "unsupported_memo_read_version",
+        ),
+        (
+            format!(
+                r#"{{"memo_read_version":1,"network":"regtest","transaction":"zz","ufvk":"{ufvk}"}}"#
+            ),
+            "invalid_transaction",
+        ),
+        (
+            format!(
+                r#"{{"memo_read_version":1,"network":"regtest","transaction":"{tx_hex}",
+                     "ufvk":"uview1notakey"}}"#
+            ),
+            "invalid_ufvk",
+        ),
+        (
+            format!(
+                r#"{{"memo_read_version":1,"network":"main","transaction":"{tx_hex}",
+                     "ufvk":"{ufvk}","regtest_nu63_activation_height":1}}"#
+            ),
+            "unsupported_activation_override",
+        ),
+        ("[]".to_owned(), "invalid_request"),
+    ] {
+        let v = read_transaction_memos_value(&request);
+        assert_eq!(v["status"], "error", "{v}");
+        assert_eq!(v["category"], category, "{v}");
+        assert!(!v.to_string().contains(&ufvk), "{v}");
+    }
+    let null = result_value(zcash_ffi_read_transaction_memos(std::ptr::null()));
+    assert_eq!(null["category"], "null_pointer");
+}
+
+#[test]
+fn read_transaction_memos_gives_no_outputs_for_a_key_they_are_not_for() {
+    let ufvk = account_ufvk(&cptr("regtest"));
+    let (tx_hex, _) = build_v5_tx_hex(1, 1);
+    let v = read_transaction_memos_value(&format!(
+        r#"{{"memo_read_version":1,"network":"regtest","transaction":"{tx_hex}",
+             "ufvk":"{ufvk}"}}"#
+    ));
+    assert_eq!(v["status"], "ok", "{v}");
+    assert_eq!(v["outputs"], serde_json::json!([]));
+}
+
 #[cfg(feature = "ironwood-tx-build")]
 fn ironwood_tx_with_memo(memo_field: &str) -> String {
     let to = regtest_unified_address();
@@ -3275,6 +3335,51 @@ fn a_shielding_payment_without_the_seed_carries_no_outgoing_viewing_key() {
             sender.to_ovk(Scope::Internal),
         ])
         .is_empty());
+}
+
+#[test]
+#[cfg(feature = "ironwood-tx-build")]
+fn one_read_gives_the_sender_its_payment_and_its_change() {
+    let built = build_ironwood_value(&ironwood_payment_to_another_wallet(""));
+    assert_eq!(built["status"], "ok", "{built}");
+    let tx_hex = built["transaction"].as_str().unwrap();
+    let ufvk = account_ufvk(&cptr("regtest"));
+    let all = read_transaction_memos_value(&format!(
+        r#"{{"memo_read_version":1,"network":"regtest","transaction":"{tx_hex}",
+             "ufvk":"{ufvk}","regtest_nu63_activation_height":1}}"#
+    ));
+    assert_eq!(all["status"], "ok", "{all}");
+    let outputs = all["outputs"].as_array().expect("outputs");
+    assert_eq!(outputs.len(), 2, "{all}");
+    assert!(outputs.iter().all(|output| output["pool"] == "ironwood"));
+    assert!(outputs[0]["output_index"].as_u64() < outputs[1]["output_index"].as_u64());
+
+    let paid = outputs
+        .iter()
+        .find(|output| output["value_zatoshis"] == 600_000)
+        .expect("the payment");
+    assert_eq!(paid["memo"], "48656c6c6f");
+    let change = outputs
+        .iter()
+        .find(|output| output["value_zatoshis"] == 390_000)
+        .expect("the change");
+    assert_eq!(change["is_empty_memo"], true);
+    assert!(change["memo"].is_null());
+
+    // Each is what the read of that one output gives.
+    for output in outputs {
+        let mut one = read_memo_value(&format!(
+            r#"{{"memo_read_version":1,"network":"regtest","transaction":"{tx_hex}",
+                 "pool":"ironwood","output_index":{index},"ufvk":"{ufvk}",
+                 "regtest_nu63_activation_height":1}}"#,
+            index = output["output_index"],
+        ));
+        let envelope = one.as_object_mut().unwrap();
+        envelope.remove("status");
+        envelope.remove("ffi_result_version");
+        assert_eq!(*output, one);
+    }
+    assert!(!all.to_string().contains(&ufvk));
 }
 
 #[test]

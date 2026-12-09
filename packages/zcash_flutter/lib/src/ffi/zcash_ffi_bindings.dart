@@ -222,6 +222,11 @@ class ZcashFfiBindings {
         'zcash_ffi_read_note_memo',
       ).asFunction<Pointer<Utf8> Function(Pointer<Utf8>)>();
 
+  late final _readTransactionMemos =
+      _symbol<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(
+        'zcash_ffi_read_transaction_memos',
+      ).asFunction<Pointer<Utf8> Function(Pointer<Utf8>)>();
+
   late final _buildOrchardTransaction =
       _symbol<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(
         'zcash_ffi_build_orchard_transaction',
@@ -524,6 +529,15 @@ class ZcashFfiBindings {
     final requestPtr = requestJson.toNativeUtf8();
     try {
       return _takeString(_readNoteMemo(requestPtr));
+    } finally {
+      calloc.free(requestPtr);
+    }
+  }
+
+  String readTransactionMemos(String requestJson) {
+    final requestPtr = requestJson.toNativeUtf8();
+    try {
+      return _takeString(_readTransactionMemos(requestPtr));
     } finally {
       calloc.free(requestPtr);
     }

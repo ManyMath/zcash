@@ -42,3 +42,48 @@ ZcashNoteMemo? readNativeNoteMemo({
   );
   return ZcashNoteMemo.fromJson(json);
 }
+
+/// Every output of the transaction that [ufvk] opens, with its memo, from one
+/// decryption of it: those paid to the key's account, and those encrypted to
+/// its outgoing viewing keys, which are its own payments and its change. The
+/// Sapling outputs come first, then the Orchard and the Ironwood actions, each
+/// pool's in the order of the transaction. Reading each output with
+/// [readNativeNoteMemo] decrypts the whole transaction each time.
+///
+/// [minedHeight] selects ZIP 212 enforcement; supply it for mined txs.
+List<ZcashNoteMemo> readNativeTransactionMemos({
+  required ZcashNetwork network,
+  required String transactionHex,
+  required String ufvk,
+  int? minedHeight,
+  int? regtestNu63ActivationHeight,
+  ZcashFfiBindings? bindings,
+}) {
+  const context = 'read_transaction_memos';
+  final ffi = bindings ?? ZcashFfiBindings.instance;
+  final request = jsonEncode({
+    'memo_read_version': 1,
+    'network': network.ffiLabel,
+    'transaction': transactionHex,
+    'ufvk': ufvk,
+    'mined_height': ?minedHeight,
+    'regtest_nu63_activation_height': ?regtestNu63ActivationHeight,
+  });
+  final json = parseNativeJsonObject(
+    ffi.readTransactionMemos(request),
+    context: context,
+    redactSensitive: [ufvk],
+  );
+  final outputs = json['outputs'];
+  if (outputs is! List) {
+    throw ZcashModelException('$context returned no outputs');
+  }
+  return [
+    for (final output in outputs)
+      if (output is Map<String, Object?>)
+        ZcashNoteMemo.fromJson(output, context: context) ??
+            (throw ZcashModelException('$context returned an unread output'))
+      else
+        throw ZcashModelException('$context returned a malformed output'),
+  ];
+}

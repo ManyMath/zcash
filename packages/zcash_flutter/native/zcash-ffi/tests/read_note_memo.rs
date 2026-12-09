@@ -103,3 +103,49 @@ fn another_wallets_key_reads_nothing_and_learns_nothing() {
         assert!(v.get("value_zatoshis").is_none());
     }
 }
+
+fn read_all(ufvk: &str) -> Value {
+    let request = format!(
+        r#"{{"memo_read_version":1,"network":"regtest","transaction":"{tx}",
+             "ufvk":"{ufvk}"}}"#,
+        tx = TX_HEX.trim(),
+    );
+    let c = cptr(&request);
+    result_value(zcash_ffi::zcash_ffi_read_transaction_memos(c.as_ptr()))
+}
+
+#[test]
+fn one_read_of_the_transaction_gives_what_reading_each_output_gives() {
+    let ufvk = regtest_ufvk();
+    let all = read_all(&ufvk);
+    assert_eq!(all["status"], "ok", "{all}");
+    let outputs = all["outputs"].as_array().expect("outputs");
+    assert_eq!(outputs.len(), 1, "{all}");
+
+    let index = outputs[0]["output_index"].as_u64().expect("output index") as usize;
+    let mut one = read("ironwood", index, &ufvk);
+    let envelope = one.as_object_mut().unwrap();
+    envelope.remove("status");
+    envelope.remove("ffi_result_version");
+    assert_eq!(outputs[0], one);
+    assert_eq!(outputs[0]["memo"], hex::encode(MEMO));
+    assert!(!all.to_string().contains(&ufvk));
+}
+
+#[test]
+fn one_read_with_another_wallets_key_gives_nothing() {
+    let seed = cptr(&"7f".repeat(64));
+    let network = cptr("regtest");
+    let other = result_value(zcash_ffi::zcash_ffi_seed_to_account_ufvk(
+        seed.as_ptr(),
+        network.as_ptr(),
+        0,
+    ))["ufvk"]
+        .as_str()
+        .expect("ufvk field")
+        .to_owned();
+
+    let all = read_all(&other);
+    assert_eq!(all["status"], "ok", "{all}");
+    assert_eq!(all["outputs"], serde_json::json!([]));
+}

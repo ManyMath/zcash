@@ -838,6 +838,68 @@ void main() {
           throwsArgumentError,
         );
       });
+
+      test('one read of a transaction gives what reading each output gives', () {
+        // The crate's v6 fixture, paying "a note for you" to this seed's
+        // regtest account in one of its Ironwood actions.
+        final transactionHex = File(
+          'native/zcash-ffi/tests/fixtures/ironwood_memo_tx.hex',
+        ).readAsStringSync().trim();
+        final key = deriveNativeAccountMetadata(
+          seedHex: _seed,
+          network: ZcashNetwork.regtest,
+        ).ufvk;
+
+        final memos = readNativeTransactionMemos(
+          network: ZcashNetwork.regtest,
+          transactionHex: transactionHex,
+          ufvk: key,
+        );
+
+        expect(memos, hasLength(1));
+        final memo = memos.single;
+        expect(memo.pool, ZcashMemoPool.ironwood.jsonValue);
+        expect(memo.valueZatoshis, 58000);
+        expect(memo.text, 'a note for you');
+        final one = readNativeNoteMemo(
+          network: ZcashNetwork.regtest,
+          transactionHex: transactionHex,
+          pool: ZcashMemoPool.ironwood,
+          outputIndex: memo.outputIndex,
+          ufvk: key,
+        );
+        expect(one?.bytes, memo.bytes);
+        expect(one?.valueZatoshis, memo.valueZatoshis);
+      });
+
+      test('one read of a transaction not for this wallet gives nothing', () {
+        expect(
+          readNativeTransactionMemos(
+            network: ZcashNetwork.testnet,
+            transactionHex: _v5TransparentTxHex,
+            ufvk: ufvk(),
+          ),
+          isEmpty,
+        );
+      });
+
+      test('one read refuses a malformed transaction without the key', () {
+        final key = ufvk();
+        expect(
+          () => readNativeTransactionMemos(
+            network: ZcashNetwork.testnet,
+            transactionHex: 'nothexzz',
+            ufvk: key,
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains('invalid_transaction'), isNot(contains(key))),
+            ),
+          ),
+        );
+      });
     },
   );
 

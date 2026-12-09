@@ -99,6 +99,11 @@ external Pointer<Utf8> _zcashFfiMnemonicToSeed(
 )
 external Pointer<Utf8> _zcashFfiReadNoteMemo(Pointer<Utf8> p0);
 
+@Native<Pointer<Utf8> Function(Pointer<Utf8>)>(
+  symbol: 'zcash_ffi_read_transaction_memos',
+)
+external Pointer<Utf8> _zcashFfiReadTransactionMemos(Pointer<Utf8> p0);
+
 @Native<Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)>(
   symbol: 'zcash_ffi_scan_compact_blocks',
 )
@@ -298,6 +303,10 @@ final Map<String, Pointer<Void> Function()> _addresses = {
   'zcash_ffi_read_note_memo': () =>
       Native.addressOf<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(
         _zcashFfiReadNoteMemo,
+      ).cast(),
+  'zcash_ffi_read_transaction_memos': () =>
+      Native.addressOf<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(
+        _zcashFfiReadTransactionMemos,
       ).cast(),
   'zcash_ffi_scan_compact_blocks': () =>
       Native.addressOf<

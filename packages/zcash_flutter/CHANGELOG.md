@@ -1,5 +1,8 @@
 ## Unreleased
 
+- `readNativeTransactionMemos` reads every output of a transaction that a
+  key opens, with its memo, from one decryption of the transaction.
+  `readNativeNoteMemo` decrypts the whole transaction to read one output.
 - A payment to an Ironwood address is encrypted to the external outgoing
   viewing key of the account the request's seed derives when it names no
   key of its own, as a Sapling payment is, so a wallet restored from its

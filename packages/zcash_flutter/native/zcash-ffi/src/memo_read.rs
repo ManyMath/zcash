@@ -16,7 +16,62 @@ fn err(category: &str, message: &str) -> MemoError {
     (category.to_string(), message.to_string())
 }
 
+/// The memo of one output of a transaction, if the key opens it.
 pub fn read_note_memo_json(request: &Value) -> Result<Value, MemoError> {
+    let (network, activation) = parse_envelope(request)?;
+
+    let pool = request
+        .get("pool")
+        .and_then(Value::as_str)
+        .ok_or_else(|| err("invalid_request", "pool must be a string"))?;
+    if !matches!(pool, "sapling" | "orchard" | "ironwood") {
+        return Err(err(
+            "invalid_pool",
+            "pool must be 'sapling', 'orchard', or 'ironwood'",
+        ));
+    }
+
+    let output_index = request
+        .get("output_index")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| {
+            err(
+                "invalid_request",
+                "output_index must be a non-negative integer",
+            )
+        })? as usize;
+
+    let outputs = decrypt(request, network, activation)?;
+    Ok(
+        match outputs
+            .iter()
+            .find(|output| output.pool == pool && output.index == output_index)
+        {
+            Some(output) => output.to_json(),
+            None => json!({
+                "outcome": "not_for_this_key",
+                "pool": pool,
+                "output_index": output_index,
+            }),
+        },
+    )
+}
+
+/// The memos of every output of a transaction that the key opens, from one
+/// decryption of it: in `outputs`, each as [read_note_memo_json] gives it,
+/// the Sapling outputs first, then the Orchard and the Ironwood actions, each
+/// pool's in the order of the transaction.
+pub fn read_transaction_memos_json(request: &Value) -> Result<Value, MemoError> {
+    let (network, activation) = parse_envelope(request)?;
+    let outputs = decrypt(request, network, activation)?;
+    Ok(json!({
+        "outputs": outputs.iter().map(DecryptedOutput::to_json).collect::<Vec<_>>(),
+    }))
+}
+
+/// The network and the regtest NU6.3 activation height of a request, after
+/// its version.
+fn parse_envelope(request: &Value) -> Result<(NetworkType, Option<u32>), MemoError> {
     if !request.is_object() {
         return Err(err("invalid_request", "request must be a JSON object"));
     }
@@ -65,28 +120,15 @@ pub fn read_note_memo_json(request: &Value) -> Result<Value, MemoError> {
             )
         }
     };
+    Ok((network, activation))
+}
 
-    let pool = request
-        .get("pool")
-        .and_then(Value::as_str)
-        .ok_or_else(|| err("invalid_request", "pool must be a string"))?;
-    if !matches!(pool, "sapling" | "orchard" | "ironwood") {
-        return Err(err(
-            "invalid_pool",
-            "pool must be 'sapling', 'orchard', or 'ironwood'",
-        ));
-    }
-
-    let output_index = request
-        .get("output_index")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| {
-            err(
-                "invalid_request",
-                "output_index must be a non-negative integer",
-            )
-        })? as usize;
-
+/// The outputs of the request's transaction that its key opens.
+fn decrypt(
+    request: &Value,
+    network: NetworkType,
+    activation: Option<u32>,
+) -> Result<Vec<DecryptedOutput>, MemoError> {
     let mined_height = match request.get("mined_height") {
         None => None,
         Some(v) => Some(BlockHeight::from_u32(
@@ -113,86 +155,80 @@ pub fn read_note_memo_json(request: &Value) -> Result<Value, MemoError> {
     let ufvk = ufvor_network(ufvk_raw, network)
         .ok_or_else(|| err("invalid_ufvk", "invalid UFVK for network"))?;
 
-    match network {
-        NetworkType::Main => read(&MainNetwork, ufvk, &tx, pool, output_index, mined_height),
-        NetworkType::Test => read(&TestNetwork, ufvk, &tx, pool, output_index, mined_height),
-        NetworkType::Regtest => read(
-            &staged_regtest::params(activation),
-            ufvk,
-            &tx,
-            pool,
-            output_index,
-            mined_height,
-        ),
-    }
+    Ok(match network {
+        NetworkType::Main => decrypt_outputs(&MainNetwork, ufvk, &tx, mined_height),
+        NetworkType::Test => decrypt_outputs(&TestNetwork, ufvk, &tx, mined_height),
+        NetworkType::Regtest => {
+            decrypt_outputs(&staged_regtest::params(activation), ufvk, &tx, mined_height)
+        }
+    })
 }
 
 fn ufvor_network(key: &str, network: NetworkType) -> Option<UnifiedFullViewingKey> {
     ufvk_for_network_type(super::normalize_ufvk(key).as_str(), network)
 }
 
-fn read<P: Parameters>(
+/// An output a key opens: paid to it, or encrypted to its outgoing viewing
+/// key.
+struct DecryptedOutput {
+    pool: &'static str,
+    index: usize,
+    value_zatoshis: u64,
+    memo: Vec<u8>,
+}
+
+impl DecryptedOutput {
+    fn to_json(&self) -> Value {
+        let empty = is_empty_memo(&self.memo);
+        json!({
+            "outcome": "decrypted",
+            "pool": self.pool,
+            "output_index": self.index,
+            "value_zatoshis": self.value_zatoshis,
+            "is_empty_memo": empty,
+            "memo": if empty { Value::Null } else { json!(hex::encode(&self.memo)) },
+        })
+    }
+}
+
+fn decrypt_outputs<P: Parameters>(
     params: &P,
     ufvk: UnifiedFullViewingKey,
     tx: &Transaction,
-    pool: &str,
-    output_index: usize,
     mined_height: Option<BlockHeight>,
-) -> Result<Value, MemoError> {
+) -> Vec<DecryptedOutput> {
     let mut ufvks = HashMap::new();
     ufvks.insert(0u32, ufvk);
     let decrypted = decrypt_transaction(params, mined_height, None, tx, &ufvks);
 
-    let found: Option<(u64, Vec<u8>)> = match pool {
-        "sapling" => decrypted
-            .sapling_outputs()
-            .iter()
-            .find(|output| output.index() == output_index)
-            .map(|output| {
-                (
-                    u64::from(output.note_value()),
-                    output.memo().as_slice().to_vec(),
-                )
-            }),
-        "orchard" => decrypted
-            .orchard_outputs()
-            .iter()
-            .find(|output| output.index() == output_index)
-            .map(|output| {
-                (
-                    output.note().0.value().inner(),
-                    output.memo().as_slice().to_vec(),
-                )
-            }),
-        _ => decrypted
-            .ironwood_outputs()
-            .iter()
-            .find(|output| output.index() == output_index)
-            .map(|output| {
-                (
-                    output.note().0.value().inner(),
-                    output.memo().as_slice().to_vec(),
-                )
-            }),
-    };
-
-    let Some((value_zatoshis, memo_bytes)) = found else {
-        return Ok(json!({
-            "outcome": "not_for_this_key",
-            "pool": pool,
-            "output_index": output_index,
-        }));
-    };
-
-    let empty = is_empty_memo(&memo_bytes);
-    Ok(json!({
-        "outcome": "decrypted",
-        "pool": pool,
-        "output_index": output_index,
-        "value_zatoshis": value_zatoshis,
-        "is_empty_memo": empty,
-        "memo": if empty { Value::Null } else { json!(hex::encode(&memo_bytes)) },
-    }))
+    let sapling = decrypted
+        .sapling_outputs()
+        .iter()
+        .map(|output| DecryptedOutput {
+            pool: "sapling",
+            index: output.index(),
+            value_zatoshis: u64::from(output.note_value()),
+            memo: output.memo().as_slice().to_vec(),
+        });
+    let orchard = decrypted
+        .orchard_outputs()
+        .iter()
+        .map(|output| DecryptedOutput {
+            pool: "orchard",
+            index: output.index(),
+            value_zatoshis: output.note().0.value().inner(),
+            memo: output.memo().as_slice().to_vec(),
+        });
+    let ironwood = decrypted
+        .ironwood_outputs()
+        .iter()
+        .map(|output| DecryptedOutput {
+            pool: "ironwood",
+            index: output.index(),
+            value_zatoshis: output.note().0.value().inner(),
+            memo: output.memo().as_slice().to_vec(),
+        });
+    sapling.chain(orchard).chain(ironwood).collect()
 }
 
 /// ZIP 302's empty memo: `0xF6` followed by zero padding.
