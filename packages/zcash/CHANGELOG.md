@@ -1,3 +1,188 @@
+## Unreleased
+
+- Breaking: `Zip318TransferPlan.recipientAddress` is a `String?`, and
+  `Zip318TransferPlan` and `Zip318TransferPlan.forTransfer` no longer
+  require it. Null, the default, stands for the wallet's own internal
+  Ironwood address, which ZIP 318 requires as the destination of a
+  migration; zcash_flutter's builder derives that address from the seed.
+- `fetchAddressUtxosInPages` reads the unspent outputs of a set of
+  addresses a page at a time, in height order, and the lightwalletd
+  transparent refresh reads through it, `utxoPageSize` (1000) at a time.
+  `maxUtxos` defaults to 10000 and can be null for no bound. A refresh
+  holds only the blocks it is built from, and reads the blocks since the
+  last refresh only for outputs it held unspent that the node no longer
+  reports, until it has found the spend of each. `fetchTransparentRefresh`
+  and `fetchTransparentRefreshFromLightwalletd` take `knownSpentOutpoints`,
+  spends the wallet already has from the history of its addresses, and do
+  not look for those.
+- `ZcashWalletSyncState.syncThrough` takes `witnessDepth`. With it, the
+  sync carries the kept Ironwood witnesses (see `keepIronwoodWitnesses`)
+  through the blocks it scans, from where Ironwood starts to that depth
+  below the tip, so a restored wallet, or one refreshing after a pause,
+  reads each block once. The note stores then get the notes as a scan
+  without witnesses gives them. A scan with the witnesses that fails is
+  run again without them, and the witnesses are dropped while the sync
+  goes on. `ZcashChainSync` does this through the `ZcashSyncWitnessing` it
+  takes as `witnessing`.
+- `ZcashWalletSyncState.keepIronwoodWitnesses` brings the witnesses of the
+  unspent Ironwood notes to the tree `depth` blocks below the wallet's
+  position (`defaultWitnessDepth`, 3) and keeps them in the Ironwood note
+  store, with the position they are rooted at saved beside the sync's own
+  (`witnessedThrough`, `witnessedBlockHash`). The first call reads the
+  blocks from the earliest unspent note, and each later call the blocks
+  since the one before. The witnesses are dropped, and made again by the
+  next call, when the chain no longer continues from where they are
+  rooted, when a scan refuses one, and when a loaded state has them above
+  its sync position. They stay when a server reports a lower tip than
+  before but still serves the block they end on.
+  `forgetIronwoodWitnesses` drops them, and
+  `IronwoodNoteStore.replaceWitnesses` sets a store's witnesses.
+- `LightwalletdClient` takes `socksProxy`, a `Socks5Proxy` without
+  authentication, such as the one Tor listens on. The proxy is given the
+  host name and resolves it, so no DNS query leaves the machine, and TLS
+  is negotiated with the server through the tunnel. A proxy that fails the
+  handshake throws `Socks5Exception`. The package now depends on `http2`
+  (`^2.3.1`).
+- `IronwoodPendingSendState.dropSettledTransactions` empties the
+  transaction of each pending send mined at least `settledConfirmations`
+  (100) blocks below `chainHeight`, and records the height it was mined at
+  as `IronwoodPendingSendRecord.settledHeight`. The mined height is the
+  one `reconcileWithScan` confirmed, or the one `minedHeightOf` reports for
+  the txid. A settled record keeps its amounts and recipients, and
+  `reconcileWithScan` no longer checks its block.
+- `zip318TransferFeeZatoshis` is the fee of one ZIP 318 transfer, and
+  `Zip318Denominations.decomposeFunded` gives the denominations one note
+  can fund when each transfer pays its fee from the change of the one
+  before.
+- `LightwalletdClient.getCompleteSubtreeRoots` returns the roots of the
+  complete subtrees of 2^16 leaves of a pool's note commitment tree, as
+  `ZcashSubtreeRoot` values with the height that completed each. A scan of
+  no blocks takes them as `ScanInputEnvelope.subtreeRoots`
+  (`ZcashSubtreeRoots`), checks them against the tree it starts from, and
+  completes the tracked witnesses with them.
+- `ZcashScannedNote.rcm` is the commitment randomness of a Sapling note
+  from before ZIP 212, which has no rseed. The note stores keep it, and
+  `SaplingNoteSet` counts such a note with a witness as spendable.
+- `ZcashSpendMaterialRequest` names notes a wallet has already found
+  (`ZcashSpendNoteIdentity`) and an anchor height, to reacquire their
+  witnesses and note data for one build.
+  `ZcashSpendMaterialRequest.forPool` takes Sapling, Orchard or Ironwood
+  notes, and `ZcashSpendMaterialRequest.ironwood` Ironwood notes.
+  `ZcashSpendMaterial` is the result, with the pool's anchor; it has no
+  JSON form and is meant to be dropped after the build. zcash_flutter's
+  `acquireNativeSpendMaterial` produces it.
+- `ZcashTrackedWitnesses` holds note commitment witnesses by pool. A scan
+  given them in `ScanInputEnvelope.trackedWitnesses` (also taken by
+  `encodeVersionedCompactBlocksForScan` and
+  `ZcashLightwalletdSyncCursor.scanInputFor`) returns them advanced over
+  its blocks in `ZcashScanResult.advancedWitnesses`, so the witnesses of a
+  long range can be had by scanning it in pieces.
+- Breaking: the dependency constraints move down to `grpc: ^4.2.0` and
+  `protobuf: ^4.1.0`, from `^5.1.0` and `^6.0.0`, so the package resolves
+  next to dependencies that are still on grpc 4 and protobuf 4. An
+  application that needs grpc 5 or protobuf 6 cannot use this release.
+  The lightwalletd stubs in `lib/src/grpc` are generated again from the
+  same proto sources with `protoc_plugin` 22.1.0; the message classes keep
+  their names and fields and gain `createRepeated`.
+- `IronwoodPaymentBatchPlan` and `IronwoodPreparedPayments` plan and check
+  one transaction that pays an ordered list of recipients from Ironwood
+  notes, and `IronwoodBuildResult.ironwoodOutputs` counts a build's
+  Ironwood outputs. A pending send records each output it pays, with its
+  receiver and memo, as an `IronwoodPendingPaymentOutput`
+  (`IronwoodPendingSendState.addPreparedPayments` and
+  `requireBroadcastablePayments`), and `recoverInterruptedSubmissions`
+  marks a send whose submission was interrupted as indeterminate.
+- `ZcashTransparentBundleSummary` lists a transaction's transparent
+  `inputs` (`ZcashTransparentInputSummary`) and `outputs`
+  (`ZcashTransparentOutputSummary`) and whether it is coinbase.
+  `ZcashTransparentRefresh.historicalOutputs` carries outputs the wallet
+  received and spent between two refreshes, which the caller reads from
+  the history of its addresses, so the transparent state and history
+  include them.
+- `broadcastIronwoodPayment` submits an `IronwoodPreparedPayment` as
+  `broadcastIronwoodSend` submits a send, and returns an
+  `IronwoodPaymentBroadcastReceipt`. `IronwoodPendingSendState` records
+  such payments (`addPreparedPayment`, `requireBroadcastablePayment`),
+  including those to a transparent or Sapling recipient.
+- Breaking: `LightwalletdClient` gives `getInfo`, `getLatestBlock`,
+  `getBlock`, `getBlockRange`, `getBlockRangeByHeight`, `getTaddressUtxos`
+  and `getAddressUtxos` a gRPC timeout of `rpcTimeout`, 30 seconds by
+  default, where 0.0.8 set none. A block-range stream is one call, so one
+  that runs longer than that fails with a deadline error.
+  `LightwalletdClient` and `LightwalletdClient.fromStub` take
+  `rpcTimeout`.
+- `ZcashTransparentState` keeps a wallet's transparent receivers
+  (`ZcashTransparentReceiver`) and outputs, spent and unspent, with the
+  canonical block of each. `refreshTransparentStateFromLightwalletd`, or
+  `fetchTransparentRefresh` and `applyRefresh`, brings it to the tip, and
+  `rollbackTo` rolls it back to a block. `ZcashWalletSyncState` saves it
+  as `transparent` and refuses one of another network or account
+  fingerprint; `balance()` counts its coins when no coin set is passed,
+  and `history()` lists its transactions, with `timestamp` and
+  `feeZatoshis` on `ZcashHistoryEntry`. `ZcashTransparentState.fromAccount`
+  takes the fingerprint from `ZcashAccountMetadata.fingerprint`.
+  `LightwalletdClient` adds `getAddressUtxos` and a `poolTypes` filter on
+  `getBlockRangeByHeight`, which it refuses for a server that reports a
+  lightwallet protocol older than v0.4.0. `TransparentInputSelection`
+  orders coins of equal value by outpoint.
+- `parseZcashUri` follows ZIP 321 strictly and returns null for URIs 0.0.8
+  accepted: one with a fragment or a second `?`; an address that is not
+  letters and digits; a parameter index of 0, with a leading zero or above
+  9999; a repeated parameter; an `address`, `amount`, `memo`, `label` or
+  `message` without `=`; an amount with more than 8 decimals or above
+  `maxMoneyZatoshis`; a memo that is not base64url or that is paid to a
+  transparent address; a `req-` parameter; or a value with characters
+  ZIP 321 does not allow. `formatZcashUri` throws `ArgumentError` for an
+  address, amount, memo or extra parameter that ZIP 321 does not allow
+  and for more than 10000 payments, and writes the first payment of a
+  request without an index, where 0.0.8 wrote `.0`.
+- `SaplingPaymentPlan` and `SaplingPreparedPayment` plan and check a
+  payment from Sapling notes to an Ironwood recipient, with any change
+  paid back to Sapling. The check expects the two Sapling outputs the
+  builder pads to, with or without change. `SaplingSendPlan.fromScan`
+  takes `reservations` (`SaplingNoteReservations`), and
+  `IronwoodPendingSendState` records these payments too
+  (`addPreparedSaplingPayment`, `requireBroadcastableSaplingPayment`,
+  `reservedSaplingNullifiersAt`), with the pool each record spends from as
+  `IronwoodPendingSendRecord.sourcePool` (`ShieldedPendingSourcePool`).
+- Breaking: `ZcashWalletSyncState` and `ZcashWalletSyncState.atBirthday`
+  take a required `network`, which the state saves, and `syncThrough`
+  refuses a `network` other than the wallet's.
+  `ZcashWalletSyncState.fromJson` refuses a document written by 0.0.8
+  (`wallet_sync_version` 1) or one without a network, so a wallet state
+  saved with 0.0.8 does not load. `ZcashWalletSyncState.version` is now 3.
+- The note stores keep each note's witness and the hash of the block of
+  each note and spend (`blockHash` on `ZcashScannedNote`,
+  `ZcashObservedSpend` and `ZcashHistoryEntry`). A sync takes the hash
+  from its compact-block source (`ZcashLightwalletdScanSource.blockHashAt`)
+  and fails when the source has none, and a store refuses a block hash
+  that changes without a rollback. A note store written by 0.0.8 still
+  loads. `zcashAccountFingerprint` and `ZcashAccountMetadata.fingerprint`
+  derive an account fingerprint from the network, account index and UFVK.
+- Breaking: `ProposalOutputPool` has a new value, `ironwood`, which an
+  exhaustive `switch` over it has to handle.
+- `resolveProposalOutput` checks a `ProposalRecipient` against its address
+  metadata and picks the receiver to pay in ZIP 316 order: a Unified
+  Address's Orchard receiver becomes an Ironwood output, then Sapling,
+  then transparent. It returns a `ProposalOutput`, or throws
+  `ProposalRoutingException` (`ProposalRoutingRefusal`) for another
+  network, an expired address, a transaction expiry past the address's,
+  an address with a time expiry and no current time, an Orchard output, a
+  TEX address or a memo to a transparent output.
+  `ZcashUnifiedAddressReceiver.address` is a receiver's own encoding.
+  `IronwoodPaymentPlan` and `IronwoodPreparedPayment` plan and check a
+  payment from Ironwood notes to any of these pools.
+- `IronwoodPendingSendState` keeps the Ironwood sends a wallet has built,
+  as `IronwoodPendingSendRecord`s, and reserves their notes until they
+  expire: `IronwoodSendPlan.fromScan` takes it as `reservations`
+  (`IronwoodNoteReservations`). `broadcastIronwoodSend` takes it as
+  `pendingSends` and records each step of a broadcast, and
+  `reconcileWithScan` marks a send confirmed when a scan shows its spends
+  in a block the chain still holds. `ZcashWalletSyncState` saves it as
+  `pendingIronwoodSends`. `IronwoodBroadcastException` messages no longer
+  include the node's error or the txid it acknowledged; `cause` still
+  carries them.
+
 ## 0.0.8
 
 First release of the pure Dart package.

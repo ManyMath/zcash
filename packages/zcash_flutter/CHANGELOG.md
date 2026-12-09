@@ -13,25 +13,40 @@
   key of its own, as a Sapling payment is, so a wallet restored from its
   seed reads what it paid and the memo with it. A request without a seed,
   which spends only transparent coins, still gives its payment no key.
+- `prepareNativeIronwoodPayment` and `prepareNativeIronwoodPayments` pay
+  their change to the wallet's internal Ironwood address, which the native
+  builder derives from the seed, with the internal outgoing viewing key,
+  whichever pool the recipient is in. They take no change address.
+- `prepareNativeSaplingPayment` takes `toInternalAddress`, which pays the
+  Ironwood output to the wallet's internal address; the `ProposalOutput`
+  then gives only the amount, the memo and the checks of the build. A
+  wallet moves its Sapling funds to Ironwood with it, as ZIP 318 asks of a
+  migration's destination.
+- `IronwoodBuildOutput.internal` pays an Ironwood output to the internal
+  address of the account the request's seed derives, encrypted to its
+  internal outgoing viewing key; the builder refuses it without a seed or
+  with an address or outgoing viewing key of its own.
+  `prepareNativeShieldingSend` takes `toInternalAddress` in place of
+  `toAddress`, which it no longer requires, and `planNativeZip318Transfer`
+  and `buildNativeZip318Transfer` pay a plan without a `recipientAddress`,
+  now the default, to that address, as ZIP 318 requires of a migration.
+- Breaking: `IronwoodBuildOutput.address` is a `String?`, null for an
+  output to the internal address.
+- `acquireNativeSpendMaterial` uses the witnesses a wallet keeps with
+  `ZcashWalletSyncState.keepIronwoodWitnesses` when an Ironwood request is
+  anchored where they are rooted: it reads the anchor block and its tree
+  state only, and the scan checks the kept witnesses against that tree.
+  Without them, at another anchor, or when the tree does not bear them
+  out, it reads the blocks as before.
+- A payment from Ironwood notes to a transparent or Sapling recipient can
+  spend its notes exactly and leave no change. The builder leaves out an
+  Ironwood output asked for with a value of zero when the transaction
+  spends Ironwood notes and pays a transparent or Sapling output, and the
+  ZIP 317 fee is the same. An Ironwood payment of zero is still refused.
 - `buildNativeZip318Transfer` builds and proves a planned ZIP 318 transfer.
   `encodeZip318MigrationRequest` takes the regtest NU6.3 activation height:
   without it a regtest transfer was signed for a chain on which NU6.3 never
-  activates. `zip318TransferFeeZatoshis` is the fee of a transfer, and
-  `Zip318Denominations.decomposeFunded` the denominations one note funds
-  when each transfer pays its fee from the change of the one before. A live
-  test moves an Orchard note to Ironwood in two such transfers on regtest.
-- A scan takes `tracked_witnesses`, witnesses from the scan of the blocks
-  before it, and returns them advanced over its own blocks in
-  `advanced_witnesses`.
-- `acquireNativeSpendMaterial` reads the blocks from the oldest note to the
-  anchor in pieces (`chunkBlocks`, 1000 by default) and carries the witnesses
-  from one to the next, so that spending an old note no longer holds every
-  block since it in memory. It reports progress, takes notes of the Sapling
-  and Orchard pools as well (`ZcashSpendMaterialRequest.forPool`), and returns
-  the roots of the other shielded trees at the anchor.
-- A Sapling-funded payment that leaves no Sapling change is accepted: the
-  check of the built transaction expected no Sapling outputs, and the builder
-  pads them to two.
+  activates.
 - `acquireNativeSpendMaterial` reads the blocks of an old note only to the
   end of the note's own subtree of 2^16 leaves when the source reports
   subtree roots (`ZcashSubtreeRootSource`, which the lightwalletd source
@@ -40,6 +55,91 @@
 - A Sapling note from before ZIP 212 can be moved to Ironwood. Such a note
   has no rseed: the scan exports its commitment randomness as `rcm`, and the
   Ironwood builder rebuilds the note from it.
+  `IronwoodBuildSpendNote.beforeZip212` takes it as `rcmHex`, and
+  `IronwoodBuildSpendNote.fromScannedNote` picks the form a note needs.
+- Breaking: `IronwoodBuildSpendNote.rseedHex` is a `String?`, null for a
+  note from before ZIP 212.
+- `acquireNativeSpendMaterial` reads the blocks from the oldest note to the
+  anchor in pieces (`chunkBlocks`, 1000 by default) and carries the witnesses
+  from one to the next, so that spending an old note no longer holds every
+  block since it in memory. It reports progress, takes notes of the Sapling
+  and Orchard pools as well (`ZcashSpendMaterialRequest.forPool`), and returns
+  the roots of the other shielded trees at the anchor.
+- A scan takes `tracked_witnesses`, witnesses from the scan of the blocks
+  before it, and returns them advanced over its own blocks in
+  `advanced_witnesses`.
+- The build hook builds with the Rust release named in
+  `native/zcash-ffi/rust-toolchain.toml` (1.99.1), installing it through
+  rustup when it is missing and adding cross targets to it. rustup must be
+  on `PATH`; it needs no default toolchain.
+- An application that depends on `zcash_flutter` but has no Zcash wallets
+  can set `hooks.user_defines.zcash_flutter.enabled` to false. The build
+  hook then compiles and bundles nothing, and a call into the native
+  library fails to find it. The default is true.
+- `SaplingProvingParameterCache.resolve` takes `isCancelled` and stops an
+  installation with `SaplingParameterFailure.cancelled` once every caller
+  sharing it reports cancellation. It cleans up after an installation that
+  was interrupted: it deletes the staging directories left behind,
+  restores a verified pair that a replacement had moved aside when no pair
+  is in place, and puts the previous pair back when a replacement cannot
+  be published.
+- `prepareNativeIronwoodPayments` builds one transaction from Ironwood
+  notes that pays an ordered list of `ProposalOutput`s.
+  `buildNativeIronwoodTransaction`, `quoteNativeIronwoodFee`,
+  `encodeIronwoodBuildRequest` and `IronwoodPaymentNativeRequest` take
+  `additionalIronwoodOutputs`, and the native builder takes several
+  Ironwood outputs.
+- `decodeNativeTransaction` fills the transparent `inputs`, `outputs` and
+  `isCoinbase` of `ZcashTransparentBundleSummary`: each input's prevout and
+  each output's address, script and value.
+- `deriveNativeTransparentAddressFromViewingKey` derives an external or
+  internal (`ZcashTransparentKeyScope`) transparent address from an
+  incoming viewing key, and `deriveNativeTransparentSpendingKey` the
+  spending key of one child from the seed, as a
+  `ZcashTransparentSpendingKey`, which redacts its secret in `toString`
+  and zeroes it on `destroy`. `UnifiedAddressSet` reports `requestedIndex`
+  and `nextValidIndex`, the diversifier index asked for and the one the
+  address was derived at.
+- `prepareNativeSaplingPayment` builds a payment from Sapling notes to an
+  Ironwood recipient, with any change paid back to Sapling, and refuses a
+  final ZIP 317 quote that differs from note selection. It needs
+  `provingParameters` and the seed. `IronwoodBuildSpendNote.fromScannedNote`
+  makes a Sapling spend from a scanned note, and
+  `IronwoodPaymentNativeRequest.saplingSpends` carries them.
+- Breaking: `ZcashWalletStateFile.load` refuses a file saved with
+  zcash_flutter 0.0.2, because `ZcashWalletSyncState.fromJson` in zcash no
+  longer reads wallet state written by zcash 0.0.8. `ZcashWalletSyncState`
+  also takes a required `network`. See the zcash changelog.
+- `SaplingProvingParameterCache` installs and resolves the Sapling proving
+  parameters, checking each file's size and SHA-256 against a
+  `SaplingParameterManifest` (`officialSaplingParameterManifestV1` by
+  default), and returns their paths as `SaplingProvingParameters`. It
+  installs them from a `SaplingParameterSource`, such as
+  `FileSaplingParameterSource` for a local pair, and downloads nothing
+  itself. `prepareNativeSaplingSend` and `prepareNativeIronwoodPayment`
+  take `provingParameters`; their `spendParamsPath` and `outputParamsPath`
+  are deprecated. Failures throw `SaplingParameterException` with a
+  `SaplingParameterFailure`. The package now depends on `crypto`.
+- `prepareNativeIronwoodPayment` plans, quotes and builds a payment from
+  Ironwood notes to a `ProposalOutput`: an Ironwood, Sapling or
+  transparent recipient. `IronwoodPaymentBackend` and
+  `IronwoodPaymentNativeRequest` let a caller stand in for the native
+  builder. The Ironwood builder accepts a Sapling output without a Sapling
+  spend, encrypted to the account's Sapling outgoing viewing key from the
+  seed, and needs the Sapling proving parameters for it.
+  `TransparentBuildOutput.memoHex` carries such an output's memo, and the
+  receiver inventory of a Unified Address gives each Sapling and
+  transparent receiver's own encoding (`ZcashUnifiedAddressReceiver.address`).
+- `prepareNativeIronwoodSend` takes `reservations`, such as the wallet's
+  `IronwoodPendingSendState`, and does not select the notes they hold.
+- `acquireNativeSpendMaterial` reacquires, for one build, the witnesses
+  and note data of notes the wallet has already found, named by a
+  `ZcashSpendMaterialRequest`. It scans the blocks from the oldest note to
+  the anchor through a `ZcashSpendMaterialSource`
+  (`NativeLightwalletdSpendMaterialSource` reads them from lightwalletd),
+  refuses a note that does not match the wallet's or was spent in that
+  range, and checks the scan's root against the tree state at the anchor.
+  The wallet state is left unchanged.
 - Build host, Android and iOS native assets with a validated production-wallet
   Cargo feature profile, and expose a runtime capability assertion for apps.
 - Allow `code_assets` 1.2.1 through 2.x so applications can resolve
