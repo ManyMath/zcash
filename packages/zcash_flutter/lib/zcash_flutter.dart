@@ -19,6 +19,7 @@ export 'src/ffi/shielding_send.dart';
 export 'src/ffi/transparent_build_request.dart';
 export 'src/ffi/zcash_ffi_bindings.dart';
 export 'src/ffi/zcash_native_assets.dart';
+export 'src/ffi/zip318_preparation.dart';
 export 'src/production_native_profile.dart';
 export 'src/sapling_proving_parameters.dart';
 export 'src/wallet_state_file.dart';

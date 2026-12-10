@@ -31,9 +31,9 @@ const IRONWOOD_BUILD_VERSION: u64 = 1;
 
 const IRONWOOD_TREE_DEPTH: u8 = orchard::NOTE_COMMITMENT_TREE_DEPTH as u8;
 
-type BuildError = (String, String);
+pub(crate) type BuildError = (String, String);
 
-fn err(category: &str, message: &str) -> BuildError {
+pub(crate) fn err(category: &str, message: &str) -> BuildError {
     (category.to_string(), message.to_string())
 }
 
@@ -87,8 +87,8 @@ struct ParsedSaplingSpend {
 }
 
 /// V2 (Orchard, ZIP 212) and V3 (Ironwood, ZIP 2005) notes commit differently.
-struct ParsedOrchardFamilySpend {
-    value: u64,
+pub(crate) struct ParsedOrchardFamilySpend {
+    pub(crate) value: u64,
     recipient: String,
     rseed: [u8; 32],
     rho: [u8; 32],
@@ -97,7 +97,7 @@ struct ParsedOrchardFamilySpend {
     anchor: [u8; 32],
 }
 
-fn parse_orchard_family_spends(
+pub(crate) fn parse_orchard_family_spends(
     request: &Value,
     field: &str,
     label: &str,
@@ -207,11 +207,11 @@ struct ParsedRequest {
     quote_only: bool,
 }
 
-fn regtest_params(nu6_3: Option<u32>) -> LocalNetwork {
+pub(crate) fn regtest_params(nu6_3: Option<u32>) -> LocalNetwork {
     super::staged_regtest::params(Some(nu6_3.unwrap_or(1)))
 }
 
-fn read_zatoshis(value: &Value, field: &str) -> Result<u64, BuildError> {
+pub(crate) fn read_zatoshis(value: &Value, field: &str) -> Result<u64, BuildError> {
     let raw = value.get(field).and_then(Value::as_u64).ok_or_else(|| {
         err(
             "invalid_request",
@@ -305,12 +305,16 @@ fn parse_ironwood_output(raw: &Value, field: &str) -> Result<ParsedIronwoodOutpu
     })
 }
 
-fn zatoshis(value: u64, field: &str) -> Result<Zatoshis, BuildError> {
+pub(crate) fn zatoshis(value: u64, field: &str) -> Result<Zatoshis, BuildError> {
     Zatoshis::from_u64(value)
         .map_err(|_| err("invalid_request", &format!("{field} is out of range")))
 }
 
-fn read_hex_32(value: &Value, field: &str, category: &str) -> Result<[u8; 32], BuildError> {
+pub(crate) fn read_hex_32(
+    value: &Value,
+    field: &str,
+    category: &str,
+) -> Result<[u8; 32], BuildError> {
     let s = value
         .get(field)
         .and_then(Value::as_str)
@@ -1110,7 +1114,7 @@ fn has_sapling_output<P: Parameters>(params: &P, req: &ParsedRequest) -> Result<
 }
 
 type SaplingSpendKey = sapling::zip32::ExtendedSpendingKey;
-type OrchardSpendKey = orchard::keys::SpendAuthorizingKey;
+pub(crate) type OrchardSpendKey = orchard::keys::SpendAuthorizingKey;
 
 type PopulatedBuilder<P> = (
     Builder<P, ()>,
@@ -1209,24 +1213,19 @@ fn decode_sapling_spends<P: Parameters + Copy>(
     }))
 }
 
-struct PreparedOrchard {
-    ask: OrchardSpendKey,
-    fvk: orchard::keys::FullViewingKey,
-    change_address: orchard::Address,
-    internal_ovk: orchard::keys::OutgoingViewingKey,
-    anchor: orchard::Anchor,
-    notes: Vec<(orchard::Note, orchard::tree::MerklePath)>,
+pub(crate) struct PreparedOrchard {
+    pub(crate) ask: OrchardSpendKey,
+    pub(crate) fvk: orchard::keys::FullViewingKey,
+    pub(crate) change_address: orchard::Address,
+    pub(crate) internal_ovk: orchard::keys::OutgoingViewingKey,
+    pub(crate) anchor: orchard::Anchor,
+    pub(crate) notes: Vec<(orchard::Note, orchard::tree::MerklePath)>,
 }
 
 fn decode_orchard_spends<P: Parameters + Copy>(
     params: P,
     req: &ParsedRequest,
 ) -> Result<Option<PreparedOrchard>, BuildError> {
-    use incrementalmerkletree::witness::IncrementalWitness;
-    use orchard::keys::{FullViewingKey, Scope, SpendAuthorizingKey};
-    use orchard::note::{ExtractedNoteCommitment, Note, NoteVersion, RandomSeed, Rho};
-    use orchard::value::NoteValue as OrchardNoteValue;
-
     if req.orchard_spends.is_empty() {
         return Ok(None);
     }
@@ -1236,7 +1235,26 @@ fn decode_orchard_spends<P: Parameters + Copy>(
             "a seed is required to spend Orchard notes",
         )
     })?;
-    let usk = UnifiedSpendingKey::from_seed(&params, seed, req.account).map_err(|_| {
+    decode_orchard_notes(params, seed, req.account, &req.orchard_spends).map(Some)
+}
+
+/// The Orchard notes of [spends], each checked against its witness and the
+/// one anchor they all share, with the keys of the account that spends them.
+pub(crate) fn decode_orchard_notes<P: Parameters + Copy>(
+    params: P,
+    seed: &[u8],
+    account: AccountId,
+    spends: &[ParsedOrchardFamilySpend],
+) -> Result<PreparedOrchard, BuildError> {
+    use incrementalmerkletree::witness::IncrementalWitness;
+    use orchard::keys::{FullViewingKey, Scope, SpendAuthorizingKey};
+    use orchard::note::{ExtractedNoteCommitment, Note, NoteVersion, RandomSeed, Rho};
+    use orchard::value::NoteValue as OrchardNoteValue;
+
+    if spends.is_empty() {
+        return Err(err("invalid_request", "no Orchard spends to decode"));
+    }
+    let usk = UnifiedSpendingKey::from_seed(&params, seed, account).map_err(|_| {
         err(
             "derivation_error",
             "could not derive a spending key from the seed",
@@ -1246,9 +1264,9 @@ fn decode_orchard_spends<P: Parameters + Copy>(
     let ask = SpendAuthorizingKey::from(sk);
     let fvk = FullViewingKey::from(sk);
 
-    let mut notes = Vec::with_capacity(req.orchard_spends.len());
+    let mut notes = Vec::with_capacity(spends.len());
     let mut anchor_bytes: Option<[u8; 32]> = None;
-    for spend in &req.orchard_spends {
+    for spend in spends {
         let version = match spend.note_version.as_str() {
             "v2" => NoteVersion::V2,
             "v3" => {
@@ -1359,14 +1377,14 @@ fn decode_orchard_spends<P: Parameters + Copy>(
     let bytes = anchor_bytes.expect("orchard_spends is non-empty");
     let anchor = Option::<orchard::Anchor>::from(orchard::Anchor::from_bytes(bytes))
         .ok_or_else(|| err("invalid_request", "orchard anchor is not a valid tree root"))?;
-    Ok(Some(PreparedOrchard {
+    Ok(PreparedOrchard {
         ask,
         change_address: fvk.address_at(0u32, Scope::Internal),
         internal_ovk: fvk.to_ovk(Scope::Internal),
         fvk,
         anchor,
         notes,
-    }))
+    })
 }
 
 /// Ironwood spends are ordinary payments; the ZIP 318 shape is Orchard-only.
@@ -1965,7 +1983,7 @@ fn read_memo(output: &Value) -> Result<MemoBytes, BuildError> {
     }
 }
 
-fn map_build_error<FE: std::fmt::Display>(
+pub(crate) fn map_build_error<FE: std::fmt::Display>(
     error: zcash_primitives::transaction::builder::Error<FE>,
 ) -> BuildError {
     use zcash_primitives::transaction::builder::Error;

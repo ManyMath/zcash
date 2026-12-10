@@ -14,6 +14,16 @@ external int _zcashFfiAddressType(Pointer<Utf8> p0);
 external Pointer<Utf8> _zcashFfiBuildIronwoodTransaction(Pointer<Utf8> p0);
 
 @Native<Pointer<Utf8> Function(Pointer<Utf8>)>(
+  symbol: 'zcash_ffi_build_zip318_preparation',
+)
+external Pointer<Utf8> _zcashFfiBuildZip318Preparation(Pointer<Utf8> p0);
+
+@Native<Pointer<Utf8> Function(Pointer<Utf8>)>(
+  symbol: 'zcash_ffi_plan_zip318_migration',
+)
+external Pointer<Utf8> _zcashFfiPlanZip318Migration(Pointer<Utf8> p0);
+
+@Native<Pointer<Utf8> Function(Pointer<Utf8>)>(
   symbol: 'zcash_ffi_build_orchard_transaction',
 )
 external Pointer<Utf8> _zcashFfiBuildOrchardTransaction(Pointer<Utf8> p0);
@@ -235,6 +245,14 @@ final Map<String, Pointer<Void> Function()> _addresses = {
   'zcash_ffi_build_ironwood_transaction': () =>
       Native.addressOf<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(
         _zcashFfiBuildIronwoodTransaction,
+      ).cast(),
+  'zcash_ffi_build_zip318_preparation': () =>
+      Native.addressOf<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(
+        _zcashFfiBuildZip318Preparation,
+      ).cast(),
+  'zcash_ffi_plan_zip318_migration': () =>
+      Native.addressOf<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(
+        _zcashFfiPlanZip318Migration,
       ).cast(),
   'zcash_ffi_build_orchard_transaction': () =>
       Native.addressOf<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(

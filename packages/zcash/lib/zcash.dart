@@ -53,5 +53,6 @@ export 'src/models/ironwood_broadcast.dart';
 export 'src/models/zip318_migration.dart';
 export 'src/models/zip318_transfer_plan.dart';
 export 'src/models/zip318_anchor_acquisition.dart';
+export 'src/models/zip318_preparation.dart';
 export 'src/models/transaction_history.dart';
 export 'src/zip321.dart';

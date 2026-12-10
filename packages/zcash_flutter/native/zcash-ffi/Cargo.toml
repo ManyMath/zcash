@@ -49,6 +49,10 @@ incrementalmerkletree = { version = "0.9", optional = true }
 
 zcash_proofs = { version = "0.31", optional = true }
 
+# The reference engine of ZIP 318: plans the denominations, the note preparation
+# and the schedule of a migration of Orchard funds to Ironwood.
+zcash_pool_migration = { version = "0.2.0", default-features = false, optional = true }
+
 [features]
 default = ["ironwood-note-discovery", "ironwood-tx-build"]
 
@@ -112,6 +116,7 @@ ironwood-tx-build = [
     "dep:orchard",
     "dep:incrementalmerkletree",
     "dep:zcash_proofs",
+    "dep:zcash_pool_migration",
     "zcash_primitives/transparent-inputs",
     "zcash_primitives/non-standard-fees",
     "zcash_protocol/local-consensus",

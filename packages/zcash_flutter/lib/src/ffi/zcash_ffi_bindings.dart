@@ -237,6 +237,16 @@ class ZcashFfiBindings {
         'zcash_ffi_build_ironwood_transaction',
       ).asFunction<Pointer<Utf8> Function(Pointer<Utf8>)>();
 
+  late final _planZip318Migration =
+      _symbol<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(
+        'zcash_ffi_plan_zip318_migration',
+      ).asFunction<Pointer<Utf8> Function(Pointer<Utf8>)>();
+
+  late final _buildZip318Preparation =
+      _symbol<NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>)>>(
+        'zcash_ffi_build_zip318_preparation',
+      ).asFunction<Pointer<Utf8> Function(Pointer<Utf8>)>();
+
   late final _classifyTransparentAddress =
       _symbol<
             NativeFunction<Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>
@@ -556,6 +566,24 @@ class ZcashFfiBindings {
     final requestPtr = requestJson.toNativeUtf8();
     try {
       return _takeString(_buildIronwoodTransaction(requestPtr));
+    } finally {
+      calloc.free(requestPtr);
+    }
+  }
+
+  String planZip318Migration(String requestJson) {
+    final requestPtr = requestJson.toNativeUtf8();
+    try {
+      return _takeString(_planZip318Migration(requestPtr));
+    } finally {
+      calloc.free(requestPtr);
+    }
+  }
+
+  String buildZip318Preparation(String requestJson) {
+    final requestPtr = requestJson.toNativeUtf8();
+    try {
+      return _takeString(_buildZip318Preparation(requestPtr));
     } finally {
       calloc.free(requestPtr);
     }
