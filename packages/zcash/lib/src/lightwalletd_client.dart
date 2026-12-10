@@ -122,10 +122,13 @@ class LightwalletdClient {
       await _assertPoolTypesSupported(rangeLabel);
     }
     try {
-      await for (final block in _stub.getBlockRange(
-        range,
-        options: _callOptions,
-      )) {
+      // A range is as long as its blocks are big, so the deadline is on the
+      // wait for each block, not on the whole stream: a range of full blocks
+      // over a slow link or Tor takes longer than any one deadline, and would
+      // fail the same way each time it was asked for again. Leaving the loop
+      // cancels the call.
+      await for (final block
+          in _stub.getBlockRange(range).timeout(rpcTimeout)) {
         yield block;
       }
     } on Object catch (error) {

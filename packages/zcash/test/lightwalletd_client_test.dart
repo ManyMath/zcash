@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -521,6 +522,77 @@ void main() {
 
     tearDown(_stopServer);
 
+    test(
+      'takes a range longer than the deadline while blocks keep coming',
+      () async {
+        final server = Server.create(
+          services: [
+            _FakeStreamer(
+              blocks: [
+                for (var height = 1; height <= 6; height++)
+                  CompactBlock()..height = Int64(height),
+              ],
+              blockDelay: const Duration(milliseconds: 150),
+            ),
+          ],
+        );
+        await server.serve(address: InternetAddress.loopbackIPv4, port: 0);
+        final client = LightwalletdClient(
+          host: 'localhost',
+          port: server.port!,
+          useTls: false,
+          rpcTimeout: const Duration(milliseconds: 500),
+        );
+        addTearDown(() async {
+          await client.close();
+          await server.shutdown();
+        });
+        final range = BlockRange()
+          ..start = (BlockID()..height = Int64(1))
+          ..end = (BlockID()..height = Int64(6));
+
+        final blocks = await client.getBlockRange(range).toList();
+
+        expect(blocks.map((b) => b.height.toInt()), [1, 2, 3, 4, 5, 6]);
+      },
+    );
+
+    test('fails a range whose next block does not come in time', () async {
+      final server = Server.create(
+        services: [
+          _FakeStreamer(
+            blocks: [CompactBlock()..height = Int64(1)],
+            blockDelay: const Duration(seconds: 2),
+          ),
+        ],
+      );
+      await server.serve(address: InternetAddress.loopbackIPv4, port: 0);
+      final client = LightwalletdClient(
+        host: 'localhost',
+        port: server.port!,
+        useTls: false,
+        rpcTimeout: const Duration(milliseconds: 300),
+      );
+      addTearDown(() async {
+        await client.close();
+        await server.shutdown();
+      });
+      final range = BlockRange()
+        ..start = (BlockID()..height = Int64(1))
+        ..end = (BlockID()..height = Int64(1));
+
+      await expectLater(
+        client.getBlockRange(range).toList(),
+        throwsA(
+          isA<LightwalletdClientException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<TimeoutException>(),
+          ),
+        ),
+      );
+    });
+
     test('emits the expected number of CompactBlocks', () async {
       final range = BlockRange()
         ..start = (BlockID()..height = Int64(100))
@@ -731,6 +803,9 @@ class _FakeStreamer extends CompactTxStreamerServiceBase {
   final Object? rangeError;
   final List<GetAddressUtxosReply>? addressUtxos;
   final Duration? addressUtxoDelay;
+
+  /// How long each block of a range takes to come.
+  final Duration? blockDelay;
   GetAddressUtxosArg? lastAddressUtxosRequest;
   BlockRange? lastBlockRangeRequest;
 
@@ -744,6 +819,7 @@ class _FakeStreamer extends CompactTxStreamerServiceBase {
     this.rangeError,
     this.addressUtxos,
     this.addressUtxoDelay,
+    this.blockDelay,
   });
 
   @override
@@ -769,7 +845,11 @@ class _FakeStreamer extends CompactTxStreamerServiceBase {
     lastBlockRangeRequest = request.deepCopy();
     final error = rangeError;
     if (error != null) return Stream<CompactBlock>.error(error);
-    return Stream.fromIterable(blocks ?? []);
+    final delay = blockDelay;
+    if (delay == null) return Stream.fromIterable(blocks ?? []);
+    return Stream.fromIterable(
+      blocks ?? [],
+    ).asyncMap((block) => Future.delayed(delay, () => block));
   }
 
   @override
