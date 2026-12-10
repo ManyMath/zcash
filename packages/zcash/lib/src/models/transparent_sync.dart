@@ -204,7 +204,13 @@ List<ZcashTransparentSpendObservation> _spendsIn(
 /// through the outputs of its last height, so the next page starts at that
 /// height and reads it again whole. A height with a page of outputs to
 /// itself is read again with a page twice as large, up to [maxPageSize].
-/// [maxUtxos], when set, bounds them all.
+/// [maxUtxos], when set, bounds them all, and [chainHeight], when set, is
+/// the height of the tip they are read at: an output above it is refused.
+///
+/// A full page that goes on past the height it starts at has to give an
+/// output the pages before it did not: none of them read past that height.
+/// One that gives none is the node repeating itself, and is refused, where
+/// following it would read for as long as the node answers.
 Future<List<GetAddressUtxosReply>> fetchAddressUtxosInPages({
   required List<String> addresses,
   required Future<List<GetAddressUtxosReply>> Function(
@@ -216,6 +222,7 @@ Future<List<GetAddressUtxosReply>> fetchAddressUtxosInPages({
   int pageSize = 1000,
   int maxPageSize = 64000,
   int? maxUtxos,
+  int? chainHeight,
 }) async {
   if (pageSize < 1 || maxPageSize < pageSize) {
     throw ArgumentError(
@@ -238,6 +245,7 @@ Future<List<GetAddressUtxosReply>> fetchAddressUtxosInPages({
       );
     }
     var previous = startHeight;
+    var added = 0;
     for (final reply in page) {
       final height = reply.height.toInt();
       if (height < previous) {
@@ -246,8 +254,16 @@ Future<List<GetAddressUtxosReply>> fetchAddressUtxosInPages({
           'heights, so they cannot be read a page at a time',
         );
       }
+      if (chainHeight != null && height > chainHeight) {
+        throw ZcashModelException(
+          'lightwalletd returned an unspent output at height $height, above '
+          'the chain tip at $chainHeight',
+        );
+      }
       previous = height;
-      byOutpoint['${_hex(reply.txid)}:${reply.index}'] = reply;
+      final outpoint = '${_hex(reply.txid)}:${reply.index}';
+      if (!byOutpoint.containsKey(outpoint)) added++;
+      byOutpoint[outpoint] = reply;
       if (maxUtxos != null && byOutpoint.length > maxUtxos) {
         throw ZcashModelException(
           'transparent UTXO snapshot exceeds the configured limit of $maxUtxos',
@@ -266,13 +282,20 @@ Future<List<GetAddressUtxosReply>> fetchAddressUtxosInPages({
       size = size * 2 > maxPageSize ? maxPageSize : size * 2;
       continue;
     }
+    if (added == 0) {
+      throw ZcashModelException(
+        'lightwalletd returned a full page of unspent outputs from height '
+        '$startHeight to $last that it had all returned before',
+      );
+    }
     startHeight = last;
     size = pageSize;
   }
 }
 
 /// [maxUtxos], when set, bounds the unspent outputs, which are read
-/// [utxoPageSize] at a time: see [fetchAddressUtxosInPages].
+/// [utxoPageSize] at a time, up to the height of the tip the refresh reads
+/// first: see [fetchAddressUtxosInPages].
 Future<ZcashTransparentRefresh> fetchTransparentRefreshFromLightwalletd({
   required ZcashTransparentState state,
   required LightwalletdClient client,
@@ -280,33 +303,43 @@ Future<ZcashTransparentRefresh> fetchTransparentRefreshFromLightwalletd({
   int? maxUtxos = 10000,
   int utxoPageSize = 1000,
   Set<String> knownSpentOutpoints = const {},
-}) => fetchTransparentRefresh(
-  state: state,
-  latestBlock: client.getLatestBlock,
-  fetchUtxos: (addresses) => fetchAddressUtxosInPages(
-    addresses: addresses,
-    fetchPage: (addresses, {required startHeight, required maxEntries}) =>
-        client.getAddressUtxos(
-          addresses,
-          startHeight: startHeight,
-          maxEntries: maxEntries,
-        ),
-    pageSize: utxoPageSize,
+}) {
+  // fetchTransparentRefresh reads the tip before the unspent outputs, and a
+  // refresh cannot hold an output above its tip, so the pages stop there.
+  int? tipHeight;
+  return fetchTransparentRefresh(
+    state: state,
+    latestBlock: () async {
+      final tip = await client.getLatestBlock();
+      if (tip.hasHeight()) tipHeight = tip.height.toInt();
+      return tip;
+    },
+    fetchUtxos: (addresses) => fetchAddressUtxosInPages(
+      addresses: addresses,
+      fetchPage: (addresses, {required startHeight, required maxEntries}) =>
+          client.getAddressUtxos(
+            addresses,
+            startHeight: startHeight,
+            maxEntries: maxEntries,
+          ),
+      pageSize: utxoPageSize,
+      maxUtxos: maxUtxos,
+      chainHeight: tipHeight,
+    ),
+    fetchBlockAtHeight: (height) =>
+        client.getBlock(BlockID()..height = Int64(height)),
+    fetchRange: (start, end) => client
+        .getBlockRangeByHeight(
+          start,
+          end,
+          poolTypes: const [PoolType.TRANSPARENT],
+        )
+        .toList(),
+    maxRangeSize: maxRangeSize,
     maxUtxos: maxUtxos,
-  ),
-  fetchBlockAtHeight: (height) =>
-      client.getBlock(BlockID()..height = Int64(height)),
-  fetchRange: (start, end) => client
-      .getBlockRangeByHeight(
-        start,
-        end,
-        poolTypes: const [PoolType.TRANSPARENT],
-      )
-      .toList(),
-  maxRangeSize: maxRangeSize,
-  maxUtxos: maxUtxos,
-  knownSpentOutpoints: knownSpentOutpoints,
-);
+    knownSpentOutpoints: knownSpentOutpoints,
+  );
+}
 
 Future<void> refreshTransparentStateFromLightwalletd({
   required ZcashTransparentState state,

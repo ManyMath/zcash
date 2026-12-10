@@ -1,5 +1,12 @@
 ## Unreleased
 
+- `fetchAddressUtxosInPages` refuses a full page that goes on past the
+  height it starts at with no output the pages before it gave, as from a
+  node that repeats itself, and takes `chainHeight`, above which it refuses
+  an output. The lightwalletd transparent refresh passes the height of the
+  tip it reads first. A node could keep the read going for as long as it
+  answered, since `maxUtxos` counts only distinct outputs and a wallet can
+  set none.
 - Breaking: `Zip318TransferPlan.recipientAddress` is a `String?`, and
   `Zip318TransferPlan` and `Zip318TransferPlan.forTransfer` no longer
   require it. Null, the default, stands for the wallet's own internal
