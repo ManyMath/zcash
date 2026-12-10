@@ -1,5 +1,9 @@
 ## Unreleased
 
+- `SaplingProvingParameterCache.resolve` fails with
+  `SaplingParameterFailure.storageFailure` when it cannot write a parameter
+  file, as on a full disk. It failed with `sourceInterrupted`, which a wallet
+  tells its user as a failed connection.
 - A scan refuses a compact block whose height is above 2^32 - 1, whose
   hash, parent hash or transaction id is not 32 bytes, whose transaction
   index is above 65535, or whose Sapling note commitment is not 32 bytes,

@@ -97,6 +97,56 @@ class _SlowSource implements SaplingParameterSource {
   }
 }
 
+/// A disk that is full: a file opened in a staging directory refuses every
+/// write, as one does with ENOSPC.
+final class _FullDiskOverrides extends IOOverrides {
+  @override
+  File createFile(String path) {
+    final file = super.createFile(path);
+    return path.contains('.params.tmp-') ? _FullDiskFile(file) : file;
+  }
+}
+
+class _FullDiskFile implements File {
+  _FullDiskFile(this._file);
+
+  final File _file;
+
+  @override
+  String get path => _file.path;
+
+  @override
+  RandomAccessFile openSync({FileMode mode = FileMode.read}) =>
+      _FullDiskWriter(_file.openSync(mode: mode));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FullDiskWriter implements RandomAccessFile {
+  _FullDiskWriter(this._file);
+
+  final RandomAccessFile _file;
+
+  @override
+  String get path => _file.path;
+
+  @override
+  void writeFromSync(List<int> buffer, [int start = 0, int? end]) {
+    throw FileSystemException(
+      'Write failed',
+      path,
+      const OSError('No space left on device', 28),
+    );
+  }
+
+  @override
+  void closeSync() => _file.closeSync();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 String _hash(List<int> bytes) => sha256.convert(bytes).toString();
 
 SaplingParameterManifest _manifest() {
@@ -426,6 +476,51 @@ void main() {
       );
     },
   );
+
+  test('a write that fails, as on a full disk, is a storage failure', () async {
+    final manifest = _manifest();
+    final source = _MemorySource({
+      manifest.spend.fileName: utf8.encode('test spend params'),
+      manifest.output.fileName: utf8.encode('test output params'),
+    });
+    final cache = SaplingProvingParameterCache(
+      cacheRoot: temp,
+      manifest: manifest,
+    );
+
+    await expectLater(
+      IOOverrides.runWithIOOverrides(
+        () => cache.resolve(source: source),
+        _FullDiskOverrides(),
+      ),
+      throwsA(
+        isA<SaplingParameterException>()
+            .having(
+              (error) => error.failure,
+              'failure',
+              SaplingParameterFailure.storageFailure,
+            )
+            .having(
+              (error) => error.message,
+              'message',
+              isNot(contains(temp.path)),
+            ),
+      ),
+    );
+
+    final namespace = Directory('${temp.path}/zcash-sapling-params');
+    expect(
+      await namespace
+          .list()
+          .where((entry) => entry.path.contains('.tmp-'))
+          .toList(),
+      isEmpty,
+    );
+    expect(
+      await Directory('${namespace.path}/${manifest.version}').exists(),
+      isFalse,
+    );
+  });
 
   test('preserves an explicit source cancellation failure', () async {
     final manifest = _manifest();

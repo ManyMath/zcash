@@ -401,8 +401,15 @@ final class SaplingProvingParameterCache {
               }
               try {
                 sink.writeFromSync(chunk);
-              } catch (error, stackTrace) {
-                stop(error: error, stackTrace: stackTrace);
+              } catch (_, stackTrace) {
+                // A full disk, for one: the device failed, not the source.
+                stop(
+                  error: const SaplingParameterException(
+                    SaplingParameterFailure.storageFailure,
+                    'a Sapling parameter artifact could not be written',
+                  ),
+                  stackTrace: stackTrace,
+                );
                 return;
               }
               startInactivityTimer();
