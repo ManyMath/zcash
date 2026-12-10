@@ -753,7 +753,10 @@ fn scan_compact_blocks_json(
     #[cfg(feature = "sapling-spend-build")]
     let mut sapling_cmu_stream: Vec<[u8; 32]> = Vec::new();
     #[cfg(feature = "sapling-spend-build")]
-    let mut discovered_sapling: Vec<([u8; 32], usize)> = Vec::new();
+    // A discovered note's commitment, its position in the tree, and its
+    // index among the notes. Two notes can share a commitment (a sender
+    // chooses rcm), so a witness is matched to its note by position.
+    let mut discovered_sapling: Vec<([u8; 32], u64, usize)> = Vec::new();
     #[cfg(any(
         feature = "orchard-note-discovery",
         feature = "ironwood-note-discovery"
@@ -947,7 +950,11 @@ fn scan_compact_blocks_json(
                 }));
                 #[cfg(feature = "sapling-spend-build")]
                 if include_sapling_witnesses {
-                    discovered_sapling.push((output.note().cmu().to_bytes(), note_idx));
+                    discovered_sapling.push((
+                        output.note().cmu().to_bytes(),
+                        commitment_position,
+                        note_idx,
+                    ));
                     let recipient = encode_payment_address(
                         zcash_address::constants::hrp_sapling_payment_address(net_type),
                         &output.note().recipient(),
@@ -1388,7 +1395,7 @@ fn build_orchard_family_witnesses(
 fn build_sapling_witnesses(
     mut tree: sapling::CommitmentTree,
     cmu_stream: &[[u8; 32]],
-    discovered: &[([u8; 32], usize)],
+    discovered: &[([u8; 32], u64, usize)],
     carried: &[(String, String)],
     subtree_roots: Option<&[[u8; 32]]>,
 ) -> Result<WitnessExport, ScannerError> {
@@ -1459,14 +1466,29 @@ fn build_sapling_witnesses(
         for (_, witness) in tracked.iter_mut() {
             witness.append(node).map_err(|_| witness_err())?;
         }
+        let position = tree.size() as u64;
         tree.append(node).map_err(|_| witness_err())?;
-        if let Some((_, idx)) = discovered
+        if let Some((discovered_cmu, _, idx)) = discovered
             .iter()
-            .find(|(discovered_cmu, _)| discovered_cmu == cmu)
+            .find(|(_, discovered_position, _)| *discovered_position == position)
         {
+            if discovered_cmu != cmu {
+                return Err(ScannerError::new(
+                    "witness_position_mismatch",
+                    "a discovered Sapling note is not at its position in the tree \
+                     the scan built from prior_sapling_frontier",
+                ));
+            }
             let witness = IncrementalWitness::from_tree(tree.clone()).ok_or_else(witness_err)?;
             tracked.push((*idx, witness));
         }
+    }
+    if tracked.len() != discovered.len() {
+        return Err(ScannerError::new(
+            "witness_position_mismatch",
+            "a discovered Sapling note's position is outside the tree the scan \
+             built from prior_sapling_frontier",
+        ));
     }
 
     let anchor = if tree.size() == 0 {

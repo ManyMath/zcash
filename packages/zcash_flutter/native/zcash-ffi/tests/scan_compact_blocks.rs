@@ -1300,6 +1300,62 @@ fn scan_rejects_witness_request_without_feature() {
     assert!(!out.to_string().contains(&ufvk_str));
 }
 
+/// A sender chooses a Sapling note's commitment randomness, so it can pay
+/// the same note twice: two outputs with one commitment, at two positions.
+/// Each is a note of its own, with a nullifier of its own, and needs the
+/// witness of its own position.
+#[cfg(feature = "sapling-spend-build")]
+#[test]
+fn scan_gives_two_notes_with_one_commitment_the_witness_of_each_position() {
+    use zcash_primitives::merkle_tree::read_incremental_witness;
+
+    let ufvk = test_ufvk();
+    let ufvk_str = ufvk.encode(&TestNetwork).unwrap();
+    let sapling_dfvk = ufvk.sapling().expect("test UFVK has Sapling");
+    let mut block = fake_compact_block(
+        BlockHeight::from_u32(1),
+        BlockHash([0; 32]),
+        sapling::Nullifier([11; 32]),
+        sapling_dfvk,
+        Zatoshis::from_u64(70_000).unwrap(),
+        false,
+        Some((0, 0)),
+    );
+    let mut again = block.vtx[1].clone();
+    again.txid = vec![0x5a; 32];
+    again.spends[0].nf = vec![12; 32];
+    again.index = block.vtx.len() as u64;
+    block.vtx.push(again);
+    if let Some(metadata) = block.chain_metadata.as_mut() {
+        metadata.sapling_commitment_tree_size += 1;
+    }
+
+    let payload = serde_json::json!({
+        "include_sapling_witnesses": true,
+        "blocks": [{"height": 1, "data": encode_block(&block)}]
+    })
+    .to_string();
+    let out = scan_json(&ufvk_str, "test", &payload);
+
+    assert!(out.get("error").is_none(), "unexpected scanner error: {out}");
+    assert_eq!(out["discovered_notes"], 2, "{out}");
+    let notes = out["notes"].as_array().unwrap();
+    let mut positions = Vec::new();
+    for note in notes {
+        let witness: sapling::IncrementalWitness = read_incremental_witness(
+            &hex::decode(note["witness"].as_str().expect("each note has a witness")).unwrap()[..],
+        )
+        .unwrap();
+        let position = u64::from(witness.witnessed_position());
+        assert_eq!(position, note["commitment_position"].as_u64().unwrap());
+        positions.push(position);
+    }
+    positions.sort();
+    positions.dedup();
+    assert_eq!(positions.len(), 2, "each note is witnessed at its own position");
+    assert_ne!(notes[0]["nullifier"], notes[1]["nullifier"]);
+}
+
 #[cfg(feature = "sapling-spend-build")]
 #[test]
 fn scan_exports_sapling_witness_and_anchor_with_feature() {
