@@ -625,6 +625,30 @@ fn completion_error(error: witness_completion::CompletionError, frontier: &str) 
     }
 }
 
+/// Reads a note commitment tree from outside, such as the frontier of a
+/// lightwalletd tree state. `read_commitment_tree` takes a right leaf
+/// without a left one, which no tree has and on which the size of the tree
+/// panics, so this refuses it.
+#[cfg(any(
+    feature = "sapling-spend-build",
+    feature = "orchard-note-discovery",
+    feature = "ironwood-note-discovery",
+    feature = "orchard-tx-build",
+    feature = "ironwood-tx-build"
+))]
+fn read_frontier<H: zcash_primitives::merkle_tree::HashSer, const DEPTH: u8>(
+    bytes: &[u8],
+) -> std::io::Result<incrementalmerkletree::frontier::CommitmentTree<H, DEPTH>> {
+    let tree = zcash_primitives::merkle_tree::read_commitment_tree::<H, _, DEPTH>(bytes)?;
+    if tree.left().is_none() && tree.right().is_some() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "the tree has a right leaf and no left one",
+        ));
+    }
+    Ok(tree)
+}
+
 fn advanced_witnesses_json(advanced: Vec<(String, String)>) -> Value {
     Value::Array(
         advanced
@@ -771,6 +795,9 @@ fn scan_compact_blocks_json(
             ScannerError::new("invalid_protobuf", "invalid compact block protobuf")
                 .at_block(block_index, declared_height)
         })?;
+        check_compact_block_fields(&block).map_err(|message| {
+            ScannerError::new("invalid_protobuf", message).at_block(block_index, declared_height)
+        })?;
         let block_orchard_actions: u64 = block.vtx.iter().map(|tx| tx.actions.len() as u64).sum();
         let block_orchard_tree_size = block
             .chain_metadata
@@ -789,14 +816,8 @@ fn scan_compact_blocks_json(
         if include_sapling_witnesses {
             for tx in &block.vtx {
                 for out in &tx.outputs {
+                    // 32 bytes: check_compact_block_fields refused any other length.
                     let mut cmu = [0u8; 32];
-                    if out.cmu.len() != 32 {
-                        return Err(ScannerError::new(
-                            "invalid_protobuf",
-                            "compact block has a malformed Sapling output commitment",
-                        )
-                        .at_block(block_index, declared_height));
-                    }
                     cmu.copy_from_slice(&out.cmu);
                     sapling_cmu_stream.push(cmu);
                 }
@@ -1098,7 +1119,6 @@ fn scan_compact_blocks_json(
     #[cfg(feature = "sapling-spend-build")]
     let sapling_anchor = if include_sapling_witnesses {
         use sapling::CommitmentTree;
-        use zcash_primitives::merkle_tree::read_commitment_tree;
         let initial_tree = match payload
             .get("prior_sapling_frontier")
             .and_then(Value::as_str)
@@ -1110,7 +1130,7 @@ fn scan_compact_blocks_json(
                         "prior_sapling_frontier is not valid hex",
                     )
                 })?;
-                let tree: CommitmentTree = read_commitment_tree(&bytes[..]).map_err(|_| {
+                let tree: CommitmentTree = read_frontier(&bytes).map_err(|_| {
                     ScannerError::new(
                         "invalid_prior_frontier",
                         "prior_sapling_frontier is not a valid Sapling commitment tree",
@@ -1264,7 +1284,7 @@ fn build_orchard_family_witnesses(
                     &format!("{frontier_field} is not valid hex"),
                 )
             })?;
-            read_commitment_tree::<MerkleHashOrchard, _, DEPTH>(&bytes[..]).map_err(|_| {
+            read_frontier::<MerkleHashOrchard, DEPTH>(&bytes).map_err(|_| {
                 ScannerError::new(
                     "invalid_prior_frontier",
                     &format!("{frontier_field} is not a valid note commitment tree"),
@@ -1478,6 +1498,35 @@ fn compact_block_base64(block_value: &Value) -> Option<&str> {
             .or_else(|| block_value.get("compactBlock"))
             .and_then(Value::as_str)
     })
+}
+
+/// Refuses the fields of a compact block that the scanner reads without
+/// checking them, and panics on when they are malformed. The parent hash is
+/// read only to chain a block to the one before it in the same scan, but
+/// every block has one, the genesis block too, and the wallet refuses a
+/// block without one before it scans.
+fn check_compact_block_fields(block: &CompactBlock) -> Result<(), &'static str> {
+    if block.height > u64::from(u32::MAX) {
+        return Err("compact block height is above the largest block height");
+    }
+    if block.hash.len() != 32 {
+        return Err("compact block has a malformed block hash");
+    }
+    if block.prev_hash.len() != 32 {
+        return Err("compact block has a malformed parent block hash");
+    }
+    for tx in &block.vtx {
+        if tx.txid.len() != 32 {
+            return Err("compact block has a malformed transaction id");
+        }
+        if tx.index > u64::from(u16::MAX) {
+            return Err("compact block has a transaction index above 65535");
+        }
+        if tx.outputs.iter().any(|out| out.cmu.len() != 32) {
+            return Err("compact block has a malformed Sapling output commitment");
+        }
+    }
+    Ok(())
 }
 
 /// A placeholder.

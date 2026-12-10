@@ -1,5 +1,14 @@
 ## Unreleased
 
+- A scan refuses a compact block whose height is above 2^32 - 1, whose
+  hash, parent hash or transaction id is not 32 bytes, whose transaction
+  index is above 65535, or whose Sapling note commitment is not 32 bytes,
+  with `invalid_protobuf` and the block's index and height. The commitment
+  was checked only for a scan with `include_sapling_witnesses`. A scan
+  refuses a prior frontier, and the Orchard and Ironwood builders a tree,
+  with a right leaf and no left one (`invalid_prior_frontier`,
+  `invalid_orchard_tree`, `invalid_ironwood_tree`). The native library
+  panicked on each of these, which a lightwalletd server can send.
 - A panic in the native library comes back as an error where it aborted the
   process, and the app with it. Every export runs its body under a guard
   that gives the export's failure value on a panic: an error result with the

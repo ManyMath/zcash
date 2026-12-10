@@ -13,7 +13,7 @@ use std::convert::Infallible;
 use std::path::Path;
 use zcash_keys::address::Address;
 use zcash_keys::keys::UnifiedSpendingKey;
-use zcash_primitives::merkle_tree::{read_commitment_tree, read_incremental_witness};
+use zcash_primitives::merkle_tree::read_incremental_witness;
 use zcash_primitives::transaction::builder::{BuildConfig, Builder, BundlePadding};
 use zcash_primitives::transaction::fees::fixed::FeeRule as FixedFeeRule;
 use zcash_primitives::transaction::fees::zip317::FeeRule as Zip317FeeRule;
@@ -367,14 +367,13 @@ fn resolve_anchor(
             }
             let bytes = hex::decode(tree_hex)
                 .map_err(|_| err("invalid_ironwood_tree", "ironwood_tree is not valid hex"))?;
-            let tree =
-                read_commitment_tree::<MerkleHashOrchard, _, IRONWOOD_TREE_DEPTH>(&bytes[..])
-                    .map_err(|_| {
-                        err(
-                            "invalid_ironwood_tree",
-                            "ironwood_tree is not a serialized Ironwood note commitment tree",
-                        )
-                    })?;
+            let tree = super::read_frontier::<MerkleHashOrchard, IRONWOOD_TREE_DEPTH>(&bytes)
+                .map_err(|_| {
+                    err(
+                        "invalid_ironwood_tree",
+                        "ironwood_tree is not a serialized Ironwood note commitment tree",
+                    )
+                })?;
             let size = tree.size() as u64;
             Ok((
                 orchard::Anchor::from(tree.root()),
@@ -2091,7 +2090,7 @@ pub(crate) fn test_orchard_note_fixture(
     use orchard::note::{ExtractedNoteCommitment, Note, NoteVersion, RandomSeed, Rho};
     use orchard::value::NoteValue as OrchardNoteValue;
     use zcash_address::unified::{Encoding, Receiver, Revision, Uitem};
-    use zcash_primitives::merkle_tree::write_incremental_witness;
+    use zcash_primitives::merkle_tree::{read_commitment_tree, write_incremental_witness};
 
     let params = regtest_params(None);
     let usk = UnifiedSpendingKey::from_seed(&params, seed, AccountId::ZERO).expect("derive usk");
@@ -2159,7 +2158,7 @@ pub(crate) fn test_orchard_note_fixture(
 /// `GetTreeState.ironwoodTree`.
 #[cfg(test)]
 pub(crate) fn test_tree_fixture(leaves: u8) -> (String, String) {
-    use zcash_primitives::merkle_tree::write_commitment_tree;
+    use zcash_primitives::merkle_tree::{read_commitment_tree, write_commitment_tree};
     const EMPTY_TREE_HEX: &str = "000000";
     let mut tree = read_commitment_tree::<MerkleHashOrchard, _, IRONWOOD_TREE_DEPTH>(
         &hex::decode(EMPTY_TREE_HEX).unwrap()[..],

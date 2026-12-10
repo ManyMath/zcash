@@ -84,6 +84,13 @@ fn encode_block(block: &CompactBlock) -> String {
     STANDARD.encode(block.encode_to_vec())
 }
 
+/// A serialized commitment tree with a right leaf and no left one, which
+/// no tree has: `00` for no left leaf, `01` and 32 zero bytes for the right
+/// one, `00` for no parents. The size of such a tree panics.
+#[cfg(any(feature = "sapling-spend-build", feature = "orchard-note-discovery"))]
+const RIGHT_LEAF_WITHOUT_LEFT: &str =
+    "0001000000000000000000000000000000000000000000000000000000000000000000";
+
 fn push_orchard_actions(block: &mut CompactBlock, count: u32) {
     let tx = block.vtx.last_mut().expect("block has a transaction");
     for _ in 0..count {
@@ -836,16 +843,18 @@ fn scan_rejects_a_malformed_prior_orchard_frontier() {
         false,
         Some((0, 0)),
     );
-    for frontier in ["not hex", "abcdef"] {
-        let payload = serde_json::json!({
-            "include_orchard_witnesses": true,
-            "prior_orchard_frontier": frontier,
-            "blocks": [{"height": 1, "data": encode_block(&block)}]
-        })
-        .to_string();
-        let out = scan_json(&ufvk_str, "test", &payload);
-        assert_eq!(out["category"], "invalid_prior_frontier", "{out}");
-        assert!(!out.to_string().contains(&ufvk_str));
+    for frontier in ["not hex", "abcdef", RIGHT_LEAF_WITHOUT_LEFT] {
+        for field in ["prior_orchard_frontier", "prior_ironwood_frontier"] {
+            let payload = serde_json::json!({
+                "include_orchard_witnesses": true,
+                field: frontier,
+                "blocks": [{"height": 1, "data": encode_block(&block)}]
+            })
+            .to_string();
+            let out = scan_json(&ufvk_str, "test", &payload);
+            assert_eq!(out["category"], "invalid_prior_frontier", "{field}: {out}");
+            assert!(!out.to_string().contains(&ufvk_str));
+        }
     }
 }
 
@@ -1067,6 +1076,70 @@ fn scan_rejects_invalid_protobuf_with_block_context() {
     assert_eq!(out["category"], "invalid_protobuf");
     assert_eq!(out["block_index"], 0);
     assert_eq!(out["height"], 8);
+}
+
+/// Fields of a compact block that the scanner reads without checking them
+/// and panics on when they are malformed, which aborted the process.
+#[test]
+fn scan_refuses_malformed_compact_block_fields_with_block_context() {
+    let ufvk = test_ufvk();
+    let ufvk_str = ufvk.encode(&TestNetwork).unwrap();
+    let sapling_dfvk = ufvk.sapling().expect("test UFVK has Sapling");
+    let chain = || {
+        let first = fake_compact_block(
+            BlockHeight::from_u32(1),
+            BlockHash([0; 32]),
+            sapling::Nullifier([1; 32]),
+            sapling_dfvk,
+            Zatoshis::from_u64(5_000).unwrap(),
+            false,
+            Some((0, 0)),
+        );
+        let mut second = fake_compact_block(
+            BlockHeight::from_u32(2),
+            BlockHash([0; 32]),
+            sapling::Nullifier([2; 32]),
+            sapling_dfvk,
+            Zatoshis::from_u64(9_000).unwrap(),
+            false,
+            Some((2, 0)),
+        );
+        second.prev_hash = first.hash.clone();
+        [first, second]
+    };
+    let cases: [(&str, usize, fn(&mut CompactBlock)); 9] = [
+        ("height above u32::MAX", 0, |b| {
+            b.height = u64::from(u32::MAX) + 1
+        }),
+        ("31-byte block hash", 0, |b| b.hash.truncate(31)),
+        ("31-byte block hash", 1, |b| b.hash.truncate(31)),
+        ("31-byte parent hash", 1, |b| b.prev_hash.truncate(31)),
+        ("no parent hash", 1, |b| b.prev_hash.clear()),
+        ("31-byte txid", 1, |b| b.vtx[1].txid.truncate(31)),
+        ("no txid", 0, |b| b.vtx[0].txid.clear()),
+        ("transaction index above u16::MAX", 1, |b| {
+            b.vtx[1].index = u64::from(u16::MAX) + 1
+        }),
+        ("31-byte Sapling note commitment", 1, |b| {
+            b.vtx[1].outputs[0].cmu.truncate(31)
+        }),
+    ];
+    for (case, at, damage) in cases {
+        let mut blocks = chain();
+        damage(&mut blocks[at]);
+        let payload = serde_json::json!({
+            "blocks": [
+                {"height": 1, "data": encode_block(&blocks[0])},
+                {"height": 2, "data": encode_block(&blocks[1])}
+            ]
+        })
+        .to_string();
+        let out = scan_json(&ufvk_str, "test", &payload);
+        assert_eq!(out["status"], "error", "{case}: {out}");
+        assert_eq!(out["category"], "invalid_protobuf", "{case}: {out}");
+        assert_eq!(out["block_index"], at, "{case}: {out}");
+        assert_eq!(out["height"], at + 1, "{case}: {out}");
+    }
 }
 
 #[test]
@@ -1465,6 +1538,22 @@ fn scan_rejects_malformed_prior_frontier() {
     .to_string();
     let out = scan_json(&ufvk_str, "test", &payload);
     assert_eq!(out["category"], "invalid_prior_frontier");
+
+    // The leaves of a block fill in the missing left leaf before the size of
+    // the tree is read, so a scan of no blocks is the one that panicked.
+    for blocks in [
+        serde_json::json!([{"height": 1, "data": encode_block(&block)}]),
+        serde_json::json!([]),
+    ] {
+        let payload = serde_json::json!({
+            "include_sapling_witnesses": true,
+            "prior_sapling_frontier": RIGHT_LEAF_WITHOUT_LEFT,
+            "blocks": blocks
+        })
+        .to_string();
+        let out = scan_json(&ufvk_str, "test", &payload);
+        assert_eq!(out["category"], "invalid_prior_frontier", "{out}");
+    }
 }
 
 /// A range scanned in two pieces, with the witnesses of the first piece

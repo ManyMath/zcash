@@ -95,6 +95,7 @@ orchard-tx-build = [
     "dep:rand_core",
     "dep:rand_chacha",
     "dep:orchard",
+    "dep:incrementalmerkletree",
     "zcash_primitives/transparent-inputs",
     "zcash_primitives/non-standard-fees",
     "zcash_protocol/local-consensus",

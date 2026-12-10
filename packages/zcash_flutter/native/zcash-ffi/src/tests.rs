@@ -2149,6 +2149,13 @@ fn build_orchard_transaction_requires_a_supplied_anchor() {
     let v = build_orchard_value(&request_with(r#""orchard_tree":"abcdef","#));
     assert_eq!(v["category"], "invalid_orchard_tree", "{v}");
 
+    // A right leaf without a left one, on which the size of a tree panics.
+    let v = build_orchard_value(&request_with(&format!(
+        r#""orchard_tree":"0001{}00","#,
+        "00".repeat(32)
+    )));
+    assert_eq!(v["category"], "invalid_orchard_tree", "{v}");
+
     let v = build_orchard_value(&request_with(&format!(
         r#""orchard_anchor":"{anchor}","#,
         anchor = "ff".repeat(32),
@@ -2739,6 +2746,13 @@ fn build_ironwood_transaction_requires_a_supplied_anchor() {
     assert_eq!(v["category"], "invalid_ironwood_tree", "{v}");
 
     let v = build_ironwood_value(&request_with(r#""ironwood_tree":"abcdef","#));
+    assert_eq!(v["category"], "invalid_ironwood_tree", "{v}");
+
+    // A right leaf without a left one, on which the size of a tree panics.
+    let v = build_ironwood_value(&request_with(&format!(
+        r#""ironwood_tree":"0001{}00","#,
+        "00".repeat(32)
+    )));
     assert_eq!(v["category"], "invalid_ironwood_tree", "{v}");
 
     let v = build_ironwood_value(&request_with(&format!(

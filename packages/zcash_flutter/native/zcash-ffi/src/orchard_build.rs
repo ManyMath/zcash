@@ -6,7 +6,6 @@ use rand_chacha::ChaCha20Rng;
 use secp256k1::{PublicKey, SecretKey};
 use serde_json::{json, Value};
 use zcash_keys::address::Address;
-use zcash_primitives::merkle_tree::read_commitment_tree;
 use zcash_primitives::transaction::builder::{BuildConfig, Builder, BundlePadding};
 use zcash_primitives::transaction::fees::fixed::FeeRule as FixedFeeRule;
 use zcash_primitives::transaction::fees::zip317::FeeRule as Zip317FeeRule;
@@ -160,7 +159,7 @@ fn resolve_anchor(
             }
             let bytes = hex::decode(tree_hex)
                 .map_err(|_| err("invalid_orchard_tree", "orchard_tree is not valid hex"))?;
-            let tree = read_commitment_tree::<MerkleHashOrchard, _, ORCHARD_TREE_DEPTH>(&bytes[..])
+            let tree = super::read_frontier::<MerkleHashOrchard, ORCHARD_TREE_DEPTH>(&bytes)
                 .map_err(|_| {
                     err(
                         "invalid_orchard_tree",
@@ -719,7 +718,7 @@ pub(crate) fn test_regtest_transparent_address() -> String {
 /// `GetTreeState.orchardTree`.
 #[cfg(test)]
 pub(crate) fn test_tree_fixture(leaves: u8) -> (String, String) {
-    use zcash_primitives::merkle_tree::write_commitment_tree;
+    use zcash_primitives::merkle_tree::{read_commitment_tree, write_commitment_tree};
     const EMPTY_TREE_HEX: &str = "000000";
     let mut tree = read_commitment_tree::<MerkleHashOrchard, _, ORCHARD_TREE_DEPTH>(
         &hex::decode(EMPTY_TREE_HEX).unwrap()[..],
