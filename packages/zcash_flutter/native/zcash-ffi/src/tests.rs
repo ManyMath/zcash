@@ -88,6 +88,25 @@ fn network_constants_value(network: &CString) -> Value {
 }
 
 #[test]
+fn a_panic_in_an_export_body_gives_the_exports_failure_value() {
+    let v = result_value(ffi_guard(panic_json, || -> *mut c_char {
+        panic!("a bug that formats key material 0f1e2d")
+    }));
+    assert_eq!(v[FFI_RESULT_VERSION_KEY], FFI_RESULT_VERSION);
+    assert_eq!(v[FFI_RESULT_STATUS_KEY], FFI_RESULT_ERROR_STATUS);
+    assert_eq!(v["category"], "internal_panic");
+    assert!(!v.to_string().contains("0f1e2d"), "{v}");
+
+    assert!(!ffi_guard(|| false, || -> bool { panic!("a bug") }));
+    assert_eq!(ffi_guard(|| -1i64, || -> i64 { panic!("a bug") }), -1);
+
+    // A body that returns gives what it returns.
+    let v = result_value(ffi_guard(panic_json, || json_success(json!({ "x": 1 }))));
+    assert_eq!(v["x"], 1);
+    assert!(ffi_guard(|| false, || true));
+}
+
+#[test]
 fn version_is_semver() {
     let ptr = zcash_ffi_version();
     let v = result_str(ptr);

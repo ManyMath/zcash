@@ -92,6 +92,29 @@ fn exported_symbol_set_is_pinned() {
     );
 }
 
+/// A panic that unwinds out of an export aborts the process, so every
+/// export runs its body under `ffi_guard`.
+#[test]
+fn every_export_runs_under_the_panic_guard() {
+    const MARKER: &str = "extern \"C\" fn ";
+    let mut unguarded = Vec::new();
+    for (idx, _) in LIB_RS.match_indices(MARKER) {
+        let rest = &LIB_RS[idx + MARKER.len()..];
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        let body = &rest[rest.find('{').expect("an export has a body") + 1..];
+        if !body.trim_start().starts_with("ffi_guard(") {
+            unguarded.push(name);
+        }
+    }
+    assert!(
+        unguarded.is_empty(),
+        "these exports do not run their body under ffi_guard: {unguarded:?}"
+    );
+}
+
 #[test]
 fn experimental_exports_are_always_present() {
     let symbols = exported_symbols();

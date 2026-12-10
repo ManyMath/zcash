@@ -45,28 +45,30 @@ const FFI_RESULT_OK_STATUS: &str = "ok";
 
 #[no_mangle]
 pub extern "C" fn zcash_ffi_version() -> *mut c_char {
-    CString::new(VERSION).unwrap().into_raw()
+    ffi_guard(panic_json, || CString::new(VERSION).unwrap().into_raw())
 }
 
 #[no_mangle]
 pub extern "C" fn zcash_ffi_capabilities() -> *mut c_char {
-    json_success(json!({
-        "capabilities": {
-            "unified_address_derivation": "supported",
-            "transparent_address_derivation": "supported",
-            "sapling_scan": "supported",
-            "equihash_solver": "supported",
-            "orchard_receiver_exposure": "exposed",
-            "orchard_compact_block_parsing": "parsedOnly",
-            "orchard_note_discovery": ORCHARD_NOTE_DISCOVERY_STATUS,
-            "transparent_transaction_build": TRANSPARENT_TX_BUILD_STATUS,
-            "sapling_transaction_build": SAPLING_TX_BUILD_STATUS,
-            "orchard_transaction_build": ORCHARD_TX_BUILD_STATUS,
-            "ironwood_note_discovery": IRONWOOD_NOTE_DISCOVERY_STATUS,
-            "ironwood_transaction_build": IRONWOOD_TX_BUILD_STATUS,
-            "memo_read": "supported",
-        }
-    }))
+    ffi_guard(panic_json, || {
+        json_success(json!({
+            "capabilities": {
+                "unified_address_derivation": "supported",
+                "transparent_address_derivation": "supported",
+                "sapling_scan": "supported",
+                "equihash_solver": "supported",
+                "orchard_receiver_exposure": "exposed",
+                "orchard_compact_block_parsing": "parsedOnly",
+                "orchard_note_discovery": ORCHARD_NOTE_DISCOVERY_STATUS,
+                "transparent_transaction_build": TRANSPARENT_TX_BUILD_STATUS,
+                "sapling_transaction_build": SAPLING_TX_BUILD_STATUS,
+                "orchard_transaction_build": ORCHARD_TX_BUILD_STATUS,
+                "ironwood_note_discovery": IRONWOOD_NOTE_DISCOVERY_STATUS,
+                "ironwood_transaction_build": IRONWOOD_TX_BUILD_STATUS,
+                "memo_read": "supported",
+            }
+        }))
+    })
 }
 
 #[cfg(not(feature = "ironwood-note-discovery"))]
@@ -104,10 +106,15 @@ const ORCHARD_NOTE_DISCOVERY_STATUS: &str = "experimental";
 /// `ptr` is null or an unfreed string from a `zcash_ffi_*` export.
 #[no_mangle]
 pub unsafe extern "C" fn zcash_ffi_free_string(ptr: *mut c_char) {
-    if ptr.is_null() {
-        return;
-    }
-    drop(CString::from_raw(ptr));
+    ffi_guard(
+        || (),
+        || {
+            if ptr.is_null() {
+                return;
+            }
+            drop(CString::from_raw(ptr));
+        },
+    )
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -185,6 +192,20 @@ fn json_value_ptr(value: Value) -> *mut c_char {
         .into_raw()
 }
 
+/// Runs the body of an export and gives `on_panic()` if it panics. A panic
+/// cannot unwind out of a C function, so it aborts the process, and the app
+/// with it. Every export runs its body here, so that a bug, or an input that
+/// nothing checks, comes back as the export's failure value instead.
+fn ffi_guard<T>(on_panic: impl FnOnce() -> T, body: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or_else(|_| on_panic())
+}
+
+/// The failure value of an export that returns a string. The panic's own
+/// message is left out: it can hold whatever the code that panicked put in it.
+fn panic_json() -> *mut c_char {
+    json_err("internal_panic", "the native library panicked")
+}
+
 fn c_str_to_str<'a>(ptr: *const c_char) -> Result<&'a str, FfiStringError> {
     if ptr.is_null() {
         return Err(FfiStringError::Null);
@@ -229,20 +250,25 @@ pub unsafe extern "C" fn zcash_ffi_hex_decode(
     out: *mut u8,
     out_len: usize,
 ) -> i64 {
-    if hex_ptr.is_null() || out.is_null() {
-        return -1;
-    }
-    let hex_str = match CStr::from_ptr(hex_ptr).to_str() {
-        Ok(v) => v,
-        Err(_) => return -1,
-    };
-    let bytes = match hex::decode(hex_str) {
-        Ok(v) => v,
-        Err(_) => return -1,
-    };
-    let n = bytes.len().min(out_len);
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, n);
-    n as i64
+    ffi_guard(
+        || -1,
+        || {
+            if hex_ptr.is_null() || out.is_null() {
+                return -1;
+            }
+            let hex_str = match CStr::from_ptr(hex_ptr).to_str() {
+                Ok(v) => v,
+                Err(_) => return -1,
+            };
+            let bytes = match hex::decode(hex_str) {
+                Ok(v) => v,
+                Err(_) => return -1,
+            };
+            let n = bytes.len().min(out_len);
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, n);
+            n as i64
+        },
+    )
 }
 
 #[no_mangle]
@@ -251,66 +277,70 @@ pub extern "C" fn zcash_ffi_scan_compact_blocks(
     network_ptr: *const c_char,
     blocks_json_ptr: *const c_char,
 ) -> *mut c_char {
-    let ufvk_str = match c_str_to_str(ufvk_ptr) {
-        Ok(s) => normalize_ufvk(s),
-        Err(FfiStringError::Null) => return scanner_json_err("null_pointer", "null ufvk pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return scanner_json_err("malformed_utf8", "ufvk is not valid UTF-8")
-        }
-    };
-    let blocks_json = match c_str_to_str(blocks_json_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => {
-            return scanner_json_err("null_pointer", "null blocks JSON pointer")
-        }
-        Err(FfiStringError::MalformedUtf8) => {
-            return scanner_json_err("malformed_utf8", "blocks JSON is not valid UTF-8")
-        }
-    };
-    let parsed_json = match serde_json::from_str::<Value>(blocks_json) {
-        Ok(v) => v,
-        Err(_) => return scanner_json_err("invalid_json", "invalid JSON payload"),
-    };
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => {
-            return scanner_json_err("null_pointer", "null network pointer")
-        }
-        Err(FfiStringError::MalformedUtf8) => {
-            return scanner_json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let net = match parse_network_label(network_label) {
-        Some(n) => n,
-        None => {
-            return scanner_json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let net_type = match parse_network_type_label(network_label) {
-        Some(t) => t,
-        None => {
-            return scanner_json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let ufvk = match net {
-        Network::MainNetwork => UnifiedFullViewingKey::decode(&MainNetwork, &ufvk_str),
-        Network::TestNetwork => UnifiedFullViewingKey::decode(&TestNetwork, &ufvk_str),
-    };
-    let ufvk = match ufvk {
-        Ok(ufvk) => ufvk,
-        Err(_) => return scanner_json_err("invalid_ufvk", "invalid UFVK for network"),
-    };
+    ffi_guard(panic_json, || {
+        let ufvk_str = match c_str_to_str(ufvk_ptr) {
+            Ok(s) => normalize_ufvk(s),
+            Err(FfiStringError::Null) => {
+                return scanner_json_err("null_pointer", "null ufvk pointer")
+            }
+            Err(FfiStringError::MalformedUtf8) => {
+                return scanner_json_err("malformed_utf8", "ufvk is not valid UTF-8")
+            }
+        };
+        let blocks_json = match c_str_to_str(blocks_json_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => {
+                return scanner_json_err("null_pointer", "null blocks JSON pointer")
+            }
+            Err(FfiStringError::MalformedUtf8) => {
+                return scanner_json_err("malformed_utf8", "blocks JSON is not valid UTF-8")
+            }
+        };
+        let parsed_json = match serde_json::from_str::<Value>(blocks_json) {
+            Ok(v) => v,
+            Err(_) => return scanner_json_err("invalid_json", "invalid JSON payload"),
+        };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => {
+                return scanner_json_err("null_pointer", "null network pointer")
+            }
+            Err(FfiStringError::MalformedUtf8) => {
+                return scanner_json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let net = match parse_network_label(network_label) {
+            Some(n) => n,
+            None => {
+                return scanner_json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let net_type = match parse_network_type_label(network_label) {
+            Some(t) => t,
+            None => {
+                return scanner_json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let ufvk = match net {
+            Network::MainNetwork => UnifiedFullViewingKey::decode(&MainNetwork, &ufvk_str),
+            Network::TestNetwork => UnifiedFullViewingKey::decode(&TestNetwork, &ufvk_str),
+        };
+        let ufvk = match ufvk {
+            Ok(ufvk) => ufvk,
+            Err(_) => return scanner_json_err("invalid_ufvk", "invalid UFVK for network"),
+        };
 
-    match scan_compact_blocks_json(&net, net_type, ufvk, parsed_json) {
-        Ok(v) => json_success(v),
-        Err(e) => scanner_json_err_context(&e.category, &e.message, e.block_index, e.height),
-    }
+        match scan_compact_blocks_json(&net, net_type, ufvk, parsed_json) {
+            Ok(v) => json_success(v),
+            Err(e) => scanner_json_err_context(&e.category, &e.message, e.block_index, e.height),
+        }
+    })
 }
 
 fn normalize_ufvk(raw: &str) -> String {
@@ -1453,7 +1483,7 @@ fn compact_block_base64(block_value: &Value) -> Option<&str> {
 /// A placeholder.
 #[no_mangle]
 pub extern "C" fn zcash_ffi_estimate_scan_work(tx_count: u32) -> u32 {
-    tx_count.saturating_mul(2)
+    ffi_guard(|| 0, || tx_count.saturating_mul(2))
 }
 
 /// # Safety
@@ -1464,38 +1494,40 @@ pub unsafe extern "C" fn zcash_ffi_solve_equihash(
     header_ptr: *const u8,
     header_len: usize,
 ) -> *mut c_char {
-    if header_ptr.is_null() {
-        return json_err("null_pointer", "null header pointer");
-    }
-    let header = std::slice::from_raw_parts(header_ptr, header_len);
-
-    let mut counter: u64 = 0;
-    const MAX_TRIES: u64 = 1_000_000;
-    let solutions = equihash::tromp::solve_200_9::<32>(header, || {
-        if counter >= MAX_TRIES {
-            return None;
+    ffi_guard(panic_json, || {
+        if header_ptr.is_null() {
+            return json_err("null_pointer", "null header pointer");
         }
-        let mut nonce = [0u8; 32];
-        nonce[..8].copy_from_slice(&counter.to_le_bytes());
-        counter += 1;
-        Some(nonce)
-    });
+        let header = std::slice::from_raw_parts(header_ptr, header_len);
 
-    if solutions.is_empty() {
-        return json_err(
-            "solver_exhausted",
-            "no equihash solution found within nonce budget",
-        );
-    }
+        let mut counter: u64 = 0;
+        const MAX_TRIES: u64 = 1_000_000;
+        let solutions = equihash::tromp::solve_200_9::<32>(header, || {
+            if counter >= MAX_TRIES {
+                return None;
+            }
+            let mut nonce = [0u8; 32];
+            nonce[..8].copy_from_slice(&counter.to_le_bytes());
+            counter += 1;
+            Some(nonce)
+        });
 
-    let matched = counter.saturating_sub(1);
-    let mut nonce_bytes = [0u8; 32];
-    nonce_bytes[..8].copy_from_slice(&matched.to_le_bytes());
+        if solutions.is_empty() {
+            return json_err(
+                "solver_exhausted",
+                "no equihash solution found within nonce budget",
+            );
+        }
 
-    json_success(json!({
-        "nonce": hex::encode(nonce_bytes),
-        "solution": hex::encode(&solutions[0]),
-    }))
+        let matched = counter.saturating_sub(1);
+        let mut nonce_bytes = [0u8; 32];
+        nonce_bytes[..8].copy_from_slice(&matched.to_le_bytes());
+
+        json_success(json!({
+            "nonce": hex::encode(nonce_bytes),
+            "solution": hex::encode(&solutions[0]),
+        }))
+    })
 }
 
 pub const ADDR_TYPE_UNKNOWN: i32 = 0;
@@ -2002,45 +2034,47 @@ pub extern "C" fn zcash_ffi_decode_address(
     addr_ptr: *const c_char,
     network_ptr: *const c_char,
 ) -> *mut c_char {
-    let addr_str = match c_str_to_str(addr_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null address pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "address is not valid UTF-8")
-        }
-    };
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let expected_network = match parse_network_type_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
+    ffi_guard(panic_json, || {
+        let addr_str = match c_str_to_str(addr_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null address pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "address is not valid UTF-8")
+            }
+        };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let expected_network = match parse_network_type_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
 
-    let zaddr = match ZcashAddress::try_from_encoded(addr_str) {
-        Ok(zaddr) => zaddr,
-        Err(_) => return json_err("invalid_address", "invalid Zcash address"),
-    };
+        let zaddr = match ZcashAddress::try_from_encoded(addr_str) {
+            Ok(zaddr) => zaddr,
+            Err(_) => return json_err("invalid_address", "invalid Zcash address"),
+        };
 
-    match zaddr.convert_if_network::<DecodedAddress>(expected_network) {
-        Ok(decoded) => json_success(decoded.into_json()),
-        Err(ConversionError::IncorrectNetwork { .. }) => {
-            json_err("wrong_network", "address is not valid for expected network")
+        match zaddr.convert_if_network::<DecodedAddress>(expected_network) {
+            Ok(decoded) => json_success(decoded.into_json()),
+            Err(ConversionError::IncorrectNetwork { .. }) => {
+                json_err("wrong_network", "address is not valid for expected network")
+            }
+            Err(ConversionError::Unsupported(_)) => {
+                json_err("unsupported_address", "address type is unsupported")
+            }
+            Err(ConversionError::User(_)) => json_err("invalid_address", "invalid Zcash address"),
         }
-        Err(ConversionError::Unsupported(_)) => {
-            json_err("unsupported_address", "address type is unsupported")
-        }
-        Err(ConversionError::User(_)) => json_err("invalid_address", "invalid Zcash address"),
-    }
+    })
 }
 
 #[no_mangle]
@@ -2048,47 +2082,49 @@ pub extern "C" fn zcash_ffi_unified_address_receivers(
     addr_ptr: *const c_char,
     network_ptr: *const c_char,
 ) -> *mut c_char {
-    let addr_str = match c_str_to_str(addr_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null address pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "address is not valid UTF-8")
-        }
-    };
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let expected_network = match parse_network_type_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
+    ffi_guard(panic_json, || {
+        let addr_str = match c_str_to_str(addr_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null address pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "address is not valid UTF-8")
+            }
+        };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let expected_network = match parse_network_type_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
 
-    let zaddr = match ZcashAddress::try_from_encoded(addr_str) {
-        Ok(zaddr) => zaddr,
-        Err(_) => return json_err("invalid_address", "invalid Zcash address"),
-    };
+        let zaddr = match ZcashAddress::try_from_encoded(addr_str) {
+            Ok(zaddr) => zaddr,
+            Err(_) => return json_err("invalid_address", "invalid Zcash address"),
+        };
 
-    match zaddr.convert_if_network::<UnifiedReceiverInventory>(expected_network) {
-        Ok(inventory) => json_success(inventory.into_json()),
-        Err(ConversionError::IncorrectNetwork { .. }) => {
-            json_err("wrong_network", "address is not valid for expected network")
+        match zaddr.convert_if_network::<UnifiedReceiverInventory>(expected_network) {
+            Ok(inventory) => json_success(inventory.into_json()),
+            Err(ConversionError::IncorrectNetwork { .. }) => {
+                json_err("wrong_network", "address is not valid for expected network")
+            }
+            Err(ConversionError::User("not_unified_address")) => {
+                json_err("not_unified_address", "address is not a Unified Address")
+            }
+            Err(ConversionError::Unsupported(_)) | Err(ConversionError::User(_)) => {
+                json_err("unsupported_address", "address type is unsupported")
+            }
         }
-        Err(ConversionError::User("not_unified_address")) => {
-            json_err("not_unified_address", "address is not a Unified Address")
-        }
-        Err(ConversionError::Unsupported(_)) | Err(ConversionError::User(_)) => {
-            json_err("unsupported_address", "address type is unsupported")
-        }
-    }
+    })
 }
 
 #[no_mangle]
@@ -2096,87 +2132,91 @@ pub extern "C" fn zcash_ffi_classify_transparent_address(
     addr_ptr: *const c_char,
     network_ptr: *const c_char,
 ) -> *mut c_char {
-    let addr_str = match c_str_to_str(addr_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null address pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "address is not valid UTF-8")
-        }
-    };
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let expected_network = match parse_network_type_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
+    ffi_guard(panic_json, || {
+        let addr_str = match c_str_to_str(addr_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null address pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "address is not valid UTF-8")
+            }
+        };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let expected_network = match parse_network_type_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
 
-    let zaddr = match ZcashAddress::try_from_encoded(addr_str) {
-        Ok(zaddr) => zaddr,
-        Err(_) => return json_err("invalid_address", "invalid Zcash address"),
-    };
+        let zaddr = match ZcashAddress::try_from_encoded(addr_str) {
+            Ok(zaddr) => zaddr,
+            Err(_) => return json_err("invalid_address", "invalid Zcash address"),
+        };
 
-    match zaddr.convert_if_network::<TransparentAddressClassification>(expected_network) {
-        Ok(classification) => json_success(
-            TransparentClassification::from_transparent_address(
-                Some(classification.network),
-                "address",
-                classification.address,
-            )
-            .into_json(),
-        ),
-        Err(ConversionError::IncorrectNetwork { .. }) => {
-            json_err("wrong_network", "address is not valid for expected network")
+        match zaddr.convert_if_network::<TransparentAddressClassification>(expected_network) {
+            Ok(classification) => json_success(
+                TransparentClassification::from_transparent_address(
+                    Some(classification.network),
+                    "address",
+                    classification.address,
+                )
+                .into_json(),
+            ),
+            Err(ConversionError::IncorrectNetwork { .. }) => {
+                json_err("wrong_network", "address is not valid for expected network")
+            }
+            Err(ConversionError::User("not_transparent_address")) => {
+                json_err("not_transparent_address", "address is not transparent")
+            }
+            Err(ConversionError::Unsupported(_)) | Err(ConversionError::User(_)) => {
+                json_err("unsupported_address", "address type is unsupported")
+            }
         }
-        Err(ConversionError::User("not_transparent_address")) => {
-            json_err("not_transparent_address", "address is not transparent")
-        }
-        Err(ConversionError::Unsupported(_)) | Err(ConversionError::User(_)) => {
-            json_err("unsupported_address", "address type is unsupported")
-        }
-    }
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn zcash_ffi_classify_transparent_script(
     script_hex_ptr: *const c_char,
 ) -> *mut c_char {
-    let script_hex = match c_str_to_str(script_hex_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null script pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "script is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let script_hex = match c_str_to_str(script_hex_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null script pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "script is not valid UTF-8")
+            }
+        };
+
+        let bytes = match hex::decode(script_hex) {
+            Ok(bytes) => bytes,
+            Err(_) => return json_err("invalid_hex", "script must be hex encoded"),
+        };
+
+        let script = match script::FromChain::parse(&script::Code(bytes.clone())) {
+            Ok(script) => script,
+            Err(_) => return json_err("invalid_script", "script bytes are not parseable"),
+        };
+
+        match TransparentAddress::from_script_from_chain(&script) {
+            Some(address) => json_success(
+                TransparentClassification::from_transparent_address(None, "script", address)
+                    .into_json(),
+            ),
+            None => json_success(
+                TransparentClassification::non_standard_script(bytes.len()).into_json(),
+            ),
         }
-    };
-
-    let bytes = match hex::decode(script_hex) {
-        Ok(bytes) => bytes,
-        Err(_) => return json_err("invalid_hex", "script must be hex encoded"),
-    };
-
-    let script = match script::FromChain::parse(&script::Code(bytes.clone())) {
-        Ok(script) => script,
-        Err(_) => return json_err("invalid_script", "script bytes are not parseable"),
-    };
-
-    match TransparentAddress::from_script_from_chain(&script) {
-        Some(address) => json_success(
-            TransparentClassification::from_transparent_address(None, "script", address)
-                .into_json(),
-        ),
-        None => {
-            json_success(TransparentClassification::non_standard_script(bytes.len()).into_json())
-        }
-    }
+    })
 }
 
 fn network_constants_json(network: NetworkType) -> Value {
@@ -2242,69 +2282,84 @@ fn activation_heights_for_params<P: Parameters>(params: &P) -> Vec<Value> {
 
 #[no_mangle]
 pub extern "C" fn zcash_ffi_network_constants(network_ptr: *const c_char) -> *mut c_char {
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let network = match parse_network_type_label(network_label) {
-        Some(network) => network,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
+    ffi_guard(panic_json, || {
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let network = match parse_network_type_label(network_label) {
+            Some(network) => network,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
 
-    json_success(network_constants_json(network))
+        json_success(network_constants_json(network))
+    })
 }
 
 /// 0 unknown, 1 transparent, 2 Sapling, 3 unified.
 #[no_mangle]
 pub extern "C" fn zcash_ffi_address_type(addr_ptr: *const c_char) -> i32 {
-    match c_str_to_str(addr_ptr) {
-        Ok(s) => classify_zaddr(s),
-        Err(_) => ADDR_TYPE_UNKNOWN,
-    }
+    ffi_guard(
+        || ADDR_TYPE_UNKNOWN,
+        || match c_str_to_str(addr_ptr) {
+            Ok(s) => classify_zaddr(s),
+            Err(_) => ADDR_TYPE_UNKNOWN,
+        },
+    )
 }
 
 #[no_mangle]
 pub extern "C" fn zcash_ffi_is_transparent_address(addr_ptr: *const c_char) -> bool {
-    zcash_ffi_address_type(addr_ptr) == ADDR_TYPE_TRANSPARENT
+    ffi_guard(
+        || false,
+        || zcash_ffi_address_type(addr_ptr) == ADDR_TYPE_TRANSPARENT,
+    )
 }
 
 #[no_mangle]
 pub extern "C" fn zcash_ffi_is_shielded_address(addr_ptr: *const c_char) -> bool {
-    let t = zcash_ffi_address_type(addr_ptr);
-    t == ADDR_TYPE_SAPLING || t == ADDR_TYPE_UNIFIED
+    ffi_guard(
+        || false,
+        || {
+            let t = zcash_ffi_address_type(addr_ptr);
+            t == ADDR_TYPE_SAPLING || t == ADDR_TYPE_UNIFIED
+        },
+    )
 }
 
 #[no_mangle]
 pub extern "C" fn zcash_ffi_mnemonic_from_entropy(entropy_ptr: *const c_char) -> *mut c_char {
-    let entropy_hex = match c_str_to_str(entropy_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null entropy pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "entropy is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let entropy_hex = match c_str_to_str(entropy_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null entropy pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "entropy is not valid UTF-8")
+            }
+        };
+        let entropy = match hex::decode(entropy_hex.trim()) {
+            Ok(b) => b,
+            Err(_) => return json_err("invalid_hex", "entropy is not valid hex"),
+        };
+        match bip0039::Mnemonic::<bip0039::English>::from_entropy(entropy) {
+            Ok(mnemonic) => json_success(json!({
+                "phrase": mnemonic.phrase(),
+                "word_count": mnemonic.phrase().split(' ').count(),
+            })),
+            Err(_) => json_err(
+                "invalid_entropy",
+                "entropy must be 16, 20, 24, 28 or 32 bytes",
+            ),
         }
-    };
-    let entropy = match hex::decode(entropy_hex.trim()) {
-        Ok(b) => b,
-        Err(_) => return json_err("invalid_hex", "entropy is not valid hex"),
-    };
-    match bip0039::Mnemonic::<bip0039::English>::from_entropy(entropy) {
-        Ok(mnemonic) => json_success(json!({
-            "phrase": mnemonic.phrase(),
-            "word_count": mnemonic.phrase().split(' ').count(),
-        })),
-        Err(_) => json_err(
-            "invalid_entropy",
-            "entropy must be 16, 20, 24, 28 or 32 bytes",
-        ),
-    }
+    })
 }
 
 /// `passphrase` is the optional BIP 39 passphrase, empty for none.
@@ -2313,39 +2368,43 @@ pub extern "C" fn zcash_ffi_mnemonic_to_seed(
     phrase_ptr: *const c_char,
     passphrase_ptr: *const c_char,
 ) -> *mut c_char {
-    let phrase = match c_str_to_str(phrase_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null phrase pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "phrase is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let phrase = match c_str_to_str(phrase_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null phrase pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "phrase is not valid UTF-8")
+            }
+        };
+        let passphrase = match c_str_to_str(passphrase_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => {
+                return json_err("null_pointer", "null passphrase pointer")
+            }
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "passphrase is not valid UTF-8")
+            }
+        };
+        match bip0039::Mnemonic::<bip0039::English>::from_phrase(phrase) {
+            Ok(mnemonic) => json_success(json!({
+                "seed": hex::encode(mnemonic.to_seed(passphrase)),
+                "word_count": mnemonic.phrase().split(' ').count(),
+            })),
+            Err(bip0039::Error::BadWordCount(count)) => json_err(
+                "invalid_mnemonic_word_count",
+                &format!("a phrase has 12, 15, 18, 21 or 24 words, not {count}"),
+            ),
+            Err(bip0039::Error::UnknownWord(_)) => json_err(
+                "invalid_mnemonic_word",
+                "the phrase contains a word that is not in the BIP 39 English list",
+            ),
+            Err(bip0039::Error::InvalidChecksum) => json_err(
+                "invalid_mnemonic_checksum",
+                "the phrase's checksum does not match; a word is wrong or out of order",
+            ),
+            Err(_) => json_err("invalid_mnemonic", "the phrase is not a BIP 39 mnemonic"),
         }
-    };
-    let passphrase = match c_str_to_str(passphrase_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null passphrase pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "passphrase is not valid UTF-8")
-        }
-    };
-    match bip0039::Mnemonic::<bip0039::English>::from_phrase(phrase) {
-        Ok(mnemonic) => json_success(json!({
-            "seed": hex::encode(mnemonic.to_seed(passphrase)),
-            "word_count": mnemonic.phrase().split(' ').count(),
-        })),
-        Err(bip0039::Error::BadWordCount(count)) => json_err(
-            "invalid_mnemonic_word_count",
-            &format!("a phrase has 12, 15, 18, 21 or 24 words, not {count}"),
-        ),
-        Err(bip0039::Error::UnknownWord(_)) => json_err(
-            "invalid_mnemonic_word",
-            "the phrase contains a word that is not in the BIP 39 English list",
-        ),
-        Err(bip0039::Error::InvalidChecksum) => json_err(
-            "invalid_mnemonic_checksum",
-            "the phrase's checksum does not match; a word is wrong or out of order",
-        ),
-        Err(_) => json_err("invalid_mnemonic", "the phrase is not a BIP 39 mnemonic"),
-    }
+    })
 }
 
 #[no_mangle]
@@ -2354,47 +2413,49 @@ pub extern "C" fn zcash_ffi_seed_to_account_ufvk(
     network_ptr: *const c_char,
     account_index: u32,
 ) -> *mut c_char {
-    let seed_hex = match c_str_to_str(seed_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "seed is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let seed_hex = match c_str_to_str(seed_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "seed is not valid UTF-8")
+            }
+        };
+        let seed_bytes = match hex::decode(seed_hex) {
+            Ok(b) => b,
+            Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
+        };
+        if seed_bytes.len() < 32 {
+            return json_err("invalid_seed", "seed must be at least 32 bytes");
         }
-    };
-    let seed_bytes = match hex::decode(seed_hex) {
-        Ok(b) => b,
-        Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
-    };
-    if seed_bytes.len() < 32 {
-        return json_err("invalid_seed", "seed must be at least 32 bytes");
-    }
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let net = match parse_network_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let account_id = match AccountId::try_from(account_index) {
-        Ok(id) => id,
-        Err(_) => return json_err("invalid_account", "account_index out of range"),
-    };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let net = match parse_network_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let account_id = match AccountId::try_from(account_index) {
+            Ok(id) => id,
+            Err(_) => return json_err("invalid_account", "account_index out of range"),
+        };
 
-    let ufvk_str = match derive_ufvk_str(&seed_bytes, &net, account_id) {
-        Ok(s) => s,
-        Err(e) => return json_err("derivation_error", &e),
-    };
+        let ufvk_str = match derive_ufvk_str(&seed_bytes, &net, account_id) {
+            Ok(s) => s,
+            Err(e) => return json_err("derivation_error", &e),
+        };
 
-    json_success(json!({ "ufvk": ufvk_str }))
+        json_success(json!({ "ufvk": ufvk_str }))
+    })
 }
 
 #[no_mangle]
@@ -2403,54 +2464,62 @@ pub extern "C" fn zcash_ffi_seed_to_account_metadata(
     network_ptr: *const c_char,
     account_index: u32,
 ) -> *mut c_char {
-    let seed_hex = match c_str_to_str(seed_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "seed is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let seed_hex = match c_str_to_str(seed_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "seed is not valid UTF-8")
+            }
+        };
+        let seed_bytes = match hex::decode(seed_hex) {
+            Ok(b) => b,
+            Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
+        };
+        if seed_bytes.len() < 32 {
+            return json_err("invalid_seed", "seed must be at least 32 bytes");
         }
-    };
-    let seed_bytes = match hex::decode(seed_hex) {
-        Ok(b) => b,
-        Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
-    };
-    if seed_bytes.len() < 32 {
-        return json_err("invalid_seed", "seed must be at least 32 bytes");
-    }
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let network_type = match parse_network_type_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let net = match parse_network_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let account_id = match AccountId::try_from(account_index) {
-        Ok(id) => id,
-        Err(_) => return json_err("invalid_account", "account_index out of range"),
-    };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let network_type = match parse_network_type_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let net = match parse_network_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let account_id = match AccountId::try_from(account_index) {
+            Ok(id) => id,
+            Err(_) => return json_err("invalid_account", "account_index out of range"),
+        };
 
-    match derive_account_metadata_json(&seed_bytes, &net, network_type, account_id, account_index) {
-        Ok(value) => json_success(value),
-        Err(e) => json_err("derivation_error", &e),
-    }
+        match derive_account_metadata_json(
+            &seed_bytes,
+            &net,
+            network_type,
+            account_id,
+            account_index,
+        ) {
+            Ok(value) => json_success(value),
+            Err(e) => json_err("derivation_error", &e),
+        }
+    })
 }
 
 #[no_mangle]
@@ -2459,62 +2528,64 @@ pub extern "C" fn zcash_ffi_seed_to_viewing_keys(
     network_ptr: *const c_char,
     account_index: u32,
 ) -> *mut c_char {
-    let seed_hex = match c_str_to_str(seed_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "seed is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let seed_hex = match c_str_to_str(seed_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "seed is not valid UTF-8")
+            }
+        };
+        let seed_bytes = match hex::decode(seed_hex) {
+            Ok(b) => b,
+            Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
+        };
+        if seed_bytes.len() < 32 {
+            return json_err("invalid_seed", "seed must be at least 32 bytes");
         }
-    };
-    let seed_bytes = match hex::decode(seed_hex) {
-        Ok(b) => b,
-        Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
-    };
-    if seed_bytes.len() < 32 {
-        return json_err("invalid_seed", "seed must be at least 32 bytes");
-    }
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let network_type = match parse_network_type_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let net = match parse_network_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let regtest_hrp = network_label == "regtest";
-    let account_id = match AccountId::try_from(account_index) {
-        Ok(id) => id,
-        Err(_) => return json_err("invalid_account", "account_index out of range"),
-    };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let network_type = match parse_network_type_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let net = match parse_network_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let regtest_hrp = network_label == "regtest";
+        let account_id = match AccountId::try_from(account_index) {
+            Ok(id) => id,
+            Err(_) => return json_err("invalid_account", "account_index out of range"),
+        };
 
-    match derive_viewing_keys_json(
-        &seed_bytes,
-        &net,
-        network_type,
-        account_id,
-        account_index,
-        regtest_hrp,
-    ) {
-        Ok(value) => json_success(value),
-        Err(e) => json_err("derivation_error", &e),
-    }
+        match derive_viewing_keys_json(
+            &seed_bytes,
+            &net,
+            network_type,
+            account_id,
+            account_index,
+            regtest_hrp,
+        ) {
+            Ok(value) => json_success(value),
+            Err(e) => json_err("derivation_error", &e),
+        }
+    })
 }
 
 fn derive_ufvk_str(seed: &[u8], net: &Network, account: AccountId) -> Result<String, String> {
@@ -2671,53 +2742,57 @@ pub extern "C" fn zcash_ffi_validate_key(
     network_ptr: *const c_char,
     key_type_ptr: *const c_char,
 ) -> *mut c_char {
-    let key_str = match c_str_to_str(key_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null key pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "key is not valid UTF-8")
-        }
-    };
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let network_type = match parse_network_type_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let key_type_label = match c_str_to_str(key_type_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null key_type pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "key_type is not valid UTF-8")
-        }
-    };
+    ffi_guard(panic_json, || {
+        let key_str = match c_str_to_str(key_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null key pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "key is not valid UTF-8")
+            }
+        };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let network_type = match parse_network_type_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let key_type_label = match c_str_to_str(key_type_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null key_type pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "key_type is not valid UTF-8")
+            }
+        };
 
-    let key_str = key_str.trim();
-    let validation = match key_type_label {
-        "ufvk" => validate_ufvk_key(key_str, network_type),
-        "sapling_extended_full_viewing_key" => validate_sapling_key(key_str, network_type, false),
-        "sapling_extended_spending_key" => validate_sapling_key(key_str, network_type, true),
-        "transparent_xpub" => validate_transparent_xpub_key(key_str, network_type),
-        _ => {
-            return json_err(
-                "unsupported_key_type",
-                "key_type must be 'ufvk', 'sapling_extended_full_viewing_key', \
+        let key_str = key_str.trim();
+        let validation = match key_type_label {
+            "ufvk" => validate_ufvk_key(key_str, network_type),
+            "sapling_extended_full_viewing_key" => {
+                validate_sapling_key(key_str, network_type, false)
+            }
+            "sapling_extended_spending_key" => validate_sapling_key(key_str, network_type, true),
+            "transparent_xpub" => validate_transparent_xpub_key(key_str, network_type),
+            _ => {
+                return json_err(
+                    "unsupported_key_type",
+                    "key_type must be 'ufvk', 'sapling_extended_full_viewing_key', \
                  'sapling_extended_spending_key', or 'transparent_xpub'",
-            )
-        }
-    };
+                )
+            }
+        };
 
-    json_success(validation)
+        json_success(validation)
+    })
 }
 
 fn validation_result(key_type: &str, network_type: NetworkType, body: Value) -> Value {
@@ -2875,58 +2950,60 @@ pub extern "C" fn zcash_ffi_seed_to_sapling_spending_key(
     network_ptr: *const c_char,
     account_index: u32,
 ) -> *mut c_char {
-    let seed_hex = match c_str_to_str(seed_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "seed is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let seed_hex = match c_str_to_str(seed_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "seed is not valid UTF-8")
+            }
+        };
+        let seed_bytes = match hex::decode(seed_hex) {
+            Ok(b) => b,
+            Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
+        };
+        if seed_bytes.len() < 32 {
+            return json_err("invalid_seed", "seed must be at least 32 bytes");
         }
-    };
-    let seed_bytes = match hex::decode(seed_hex) {
-        Ok(b) => b,
-        Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
-    };
-    if seed_bytes.len() < 32 {
-        return json_err("invalid_seed", "seed must be at least 32 bytes");
-    }
-    let network_name = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let net = match parse_network_label(network_name) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let account_id = match AccountId::try_from(account_index) {
-        Ok(id) => id,
-        Err(_) => return json_err("invalid_account", "account_index out of range"),
-    };
-    let hrp = match network_name {
-        "main" | "mainnet" => zcash_keys::constants::mainnet::HRP_SAPLING_EXTENDED_SPENDING_KEY,
-        "test" | "testnet" => zcash_keys::constants::testnet::HRP_SAPLING_EXTENDED_SPENDING_KEY,
-        "regtest" => zcash_keys::constants::regtest::HRP_SAPLING_EXTENDED_SPENDING_KEY,
-        _ => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
+        let network_name = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let net = match parse_network_label(network_name) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let account_id = match AccountId::try_from(account_index) {
+            Ok(id) => id,
+            Err(_) => return json_err("invalid_account", "account_index out of range"),
+        };
+        let hrp = match network_name {
+            "main" | "mainnet" => zcash_keys::constants::mainnet::HRP_SAPLING_EXTENDED_SPENDING_KEY,
+            "test" | "testnet" => zcash_keys::constants::testnet::HRP_SAPLING_EXTENDED_SPENDING_KEY,
+            "regtest" => zcash_keys::constants::regtest::HRP_SAPLING_EXTENDED_SPENDING_KEY,
+            _ => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
 
-    let sk = match derive_sapling_spending_key_str(&seed_bytes, &net, account_id, hrp) {
-        Ok(s) => s,
-        Err(e) => return json_err("derivation_error", &e),
-    };
+        let sk = match derive_sapling_spending_key_str(&seed_bytes, &net, account_id, hrp) {
+            Ok(s) => s,
+            Err(e) => return json_err("derivation_error", &e),
+        };
 
-    json_success(json!({ "sapling_spending_key": sk }))
+        json_success(json!({ "sapling_spending_key": sk }))
+    })
 }
 
 fn derive_sapling_spending_key_str(
@@ -2949,47 +3026,49 @@ pub extern "C" fn zcash_ffi_seed_to_transparent_xpub(
     network_ptr: *const c_char,
     account_index: u32,
 ) -> *mut c_char {
-    let seed_hex = match c_str_to_str(seed_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "seed is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let seed_hex = match c_str_to_str(seed_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "seed is not valid UTF-8")
+            }
+        };
+        let seed_bytes = match hex::decode(seed_hex) {
+            Ok(b) => b,
+            Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
+        };
+        if seed_bytes.len() < 32 {
+            return json_err("invalid_seed", "seed must be at least 32 bytes");
         }
-    };
-    let seed_bytes = match hex::decode(seed_hex) {
-        Ok(b) => b,
-        Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
-    };
-    if seed_bytes.len() < 32 {
-        return json_err("invalid_seed", "seed must be at least 32 bytes");
-    }
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let net = match parse_network_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let account_id = match AccountId::try_from(account_index) {
-        Ok(id) => id,
-        Err(_) => return json_err("invalid_account", "account_index out of range"),
-    };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let net = match parse_network_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let account_id = match AccountId::try_from(account_index) {
+            Ok(id) => id,
+            Err(_) => return json_err("invalid_account", "account_index out of range"),
+        };
 
-    let xpub_str = match derive_transparent_xpub(&seed_bytes, &net, account_id, account_index) {
-        Ok(s) => s,
-        Err(e) => return json_err("derivation_error", &e),
-    };
+        let xpub_str = match derive_transparent_xpub(&seed_bytes, &net, account_id, account_index) {
+            Ok(s) => s,
+            Err(e) => return json_err("derivation_error", &e),
+        };
 
-    json_success(json!({ "xpub": xpub_str }))
+        json_success(json!({ "xpub": xpub_str }))
+    })
 }
 
 /// Derives one BIP-44 transparent child spending key and its bound P2PKH
@@ -3003,103 +3082,109 @@ pub extern "C" fn zcash_ffi_seed_to_transparent_spending_key(
     child_index: u32,
     scope: u32,
 ) -> *mut c_char {
-    let seed_hex = match c_str_to_str(seed_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "seed is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let seed_hex = match c_str_to_str(seed_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null seed pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "seed is not valid UTF-8")
+            }
+        };
+        let mut seed_bytes = match hex::decode(seed_hex) {
+            Ok(b) => b,
+            Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
+        };
+        if seed_bytes.len() < 32 {
+            seed_bytes.fill(0);
+            return json_err("invalid_seed", "seed must be at least 32 bytes");
         }
-    };
-    let mut seed_bytes = match hex::decode(seed_hex) {
-        Ok(b) => b,
-        Err(_) => return json_err("invalid_hex", "seed is not valid hex"),
-    };
-    if seed_bytes.len() < 32 {
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => {
+                seed_bytes.fill(0);
+                return json_err("null_pointer", "null network pointer");
+            }
+            Err(FfiStringError::MalformedUtf8) => {
+                seed_bytes.fill(0);
+                return json_err("malformed_utf8", "network is not valid UTF-8");
+            }
+        };
+        let net = match parse_network_label(network_label) {
+            Some(n) => n,
+            None => {
+                seed_bytes.fill(0);
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                );
+            }
+        };
+        let account_id = match AccountId::try_from(account_index) {
+            Ok(id) => id,
+            Err(_) => {
+                seed_bytes.fill(0);
+                return json_err("invalid_account", "account_index out of range");
+            }
+        };
+        let child = match NonHardenedChildIndex::from_index(child_index) {
+            Some(index) => index,
+            None => {
+                seed_bytes.fill(0);
+                return json_err("invalid_child_index", "child_index must be < 2^31");
+            }
+        };
+        let account_key = match net {
+            Network::MainNetwork => {
+                AccountPrivKey::from_seed(&MainNetwork, &seed_bytes, account_id)
+            }
+            Network::TestNetwork => {
+                AccountPrivKey::from_seed(&TestNetwork, &seed_bytes, account_id)
+            }
+        };
         seed_bytes.fill(0);
-        return json_err("invalid_seed", "seed must be at least 32 bytes");
-    }
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => {
-            seed_bytes.fill(0);
-            return json_err("null_pointer", "null network pointer");
-        }
-        Err(FfiStringError::MalformedUtf8) => {
-            seed_bytes.fill(0);
-            return json_err("malformed_utf8", "network is not valid UTF-8");
-        }
-    };
-    let net = match parse_network_label(network_label) {
-        Some(n) => n,
-        None => {
-            seed_bytes.fill(0);
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            );
-        }
-    };
-    let account_id = match AccountId::try_from(account_index) {
-        Ok(id) => id,
-        Err(_) => {
-            seed_bytes.fill(0);
-            return json_err("invalid_account", "account_index out of range");
-        }
-    };
-    let child = match NonHardenedChildIndex::from_index(child_index) {
-        Some(index) => index,
-        None => {
-            seed_bytes.fill(0);
-            return json_err("invalid_child_index", "child_index must be < 2^31");
-        }
-    };
-    let account_key = match net {
-        Network::MainNetwork => AccountPrivKey::from_seed(&MainNetwork, &seed_bytes, account_id),
-        Network::TestNetwork => AccountPrivKey::from_seed(&TestNetwork, &seed_bytes, account_id),
-    };
-    seed_bytes.fill(0);
-    let account_key = match account_key {
-        Ok(key) => key,
-        Err(error) => {
-            return json_err(
-                "derivation_error",
-                &format!("transparent key derivation error: {:?}", error),
-            )
-        }
-    };
-    let secret_key = match scope {
-        0 => account_key.derive_external_secret_key(child),
-        1 => account_key.derive_internal_secret_key(child),
-        _ => {
-            return json_err(
-                "invalid_scope",
-                "scope must be 0 (external) or 1 (internal)",
-            )
-        }
-    };
-    let secret_key = match secret_key {
-        Ok(key) => key,
-        Err(error) => {
-            return json_err(
-                "derivation_error",
-                &format!("transparent child derivation error: {:?}", error),
-            )
-        }
-    };
-    let public_key = secp256k1::PublicKey::from_secret_key(&secret_key);
-    let transparent_address = TransparentAddress::from_pubkey(&public_key);
-    let address = match net {
-        Network::MainNetwork => Address::Transparent(transparent_address).encode(&MainNetwork),
-        Network::TestNetwork => Address::Transparent(transparent_address).encode(&TestNetwork),
-    };
+        let account_key = match account_key {
+            Ok(key) => key,
+            Err(error) => {
+                return json_err(
+                    "derivation_error",
+                    &format!("transparent key derivation error: {:?}", error),
+                )
+            }
+        };
+        let secret_key = match scope {
+            0 => account_key.derive_external_secret_key(child),
+            1 => account_key.derive_internal_secret_key(child),
+            _ => {
+                return json_err(
+                    "invalid_scope",
+                    "scope must be 0 (external) or 1 (internal)",
+                )
+            }
+        };
+        let secret_key = match secret_key {
+            Ok(key) => key,
+            Err(error) => {
+                return json_err(
+                    "derivation_error",
+                    &format!("transparent child derivation error: {:?}", error),
+                )
+            }
+        };
+        let public_key = secp256k1::PublicKey::from_secret_key(&secret_key);
+        let transparent_address = TransparentAddress::from_pubkey(&public_key);
+        let address = match net {
+            Network::MainNetwork => Address::Transparent(transparent_address).encode(&MainNetwork),
+            Network::TestNetwork => Address::Transparent(transparent_address).encode(&TestNetwork),
+        };
 
-    json_success(json!({
-        "secret_key": hex::encode(secret_key.to_secret_bytes()),
-        "address": address,
-        "account_index": account_index,
-        "child_index": child_index,
-        "scope": if scope == 0 { "external" } else { "internal" },
-    }))
+        json_success(json!({
+            "secret_key": hex::encode(secret_key.to_secret_bytes()),
+            "address": address,
+            "account_index": account_index,
+            "child_index": child_index,
+            "scope": if scope == 0 { "external" } else { "internal" },
+        }))
+    })
 }
 
 fn derive_transparent_xpub(
@@ -3152,51 +3237,53 @@ pub extern "C" fn zcash_ffi_ufvk_to_address(
     network_ptr: *const c_char,
     diversifier_index: u32,
 ) -> *mut c_char {
-    let ufvk_str = match c_str_to_str(ufvk_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null ufvk pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "ufvk is not valid UTF-8")
-        }
-    };
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let network_type = match parse_network_type_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let net = match parse_network_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
+    ffi_guard(panic_json, || {
+        let ufvk_str = match c_str_to_str(ufvk_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null ufvk pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "ufvk is not valid UTF-8")
+            }
+        };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let network_type = match parse_network_type_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let net = match parse_network_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
 
-    let result = match derive_ua_json(ufvk_str, &net, network_type, diversifier_index) {
-        Ok(s) => s,
-        Err(e) => {
-            let category = if e.starts_with("invalid ufvk") {
-                "invalid_ufvk"
-            } else {
-                "derivation_error"
-            };
-            return json_err(category, &e);
-        }
-    };
-    json_success(result)
+        let result = match derive_ua_json(ufvk_str, &net, network_type, diversifier_index) {
+            Ok(s) => s,
+            Err(e) => {
+                let category = if e.starts_with("invalid ufvk") {
+                    "invalid_ufvk"
+                } else {
+                    "derivation_error"
+                };
+                return json_err(category, &e);
+            }
+        };
+        json_success(result)
+    })
 }
 
 fn derive_ua_json(
@@ -3281,39 +3368,41 @@ pub extern "C" fn zcash_ffi_transparent_address(
     network_ptr: *const c_char,
     child_index: u32,
 ) -> *mut c_char {
-    let xpub_str = match c_str_to_str(xpub_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null xpub pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "xpub is not valid UTF-8")
-        }
-    };
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let net = match parse_network_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let child_idx = match NonHardenedChildIndex::from_index(child_index) {
-        Some(i) => i,
-        None => return json_err("invalid_child_index", "child_index must be < 2^31"),
-    };
+    ffi_guard(panic_json, || {
+        let xpub_str = match c_str_to_str(xpub_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null xpub pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "xpub is not valid UTF-8")
+            }
+        };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let net = match parse_network_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let child_idx = match NonHardenedChildIndex::from_index(child_index) {
+            Some(i) => i,
+            None => return json_err("invalid_child_index", "child_index must be < 2^31"),
+        };
 
-    let result = match derive_transparent_addr(xpub_str, &net, child_idx) {
-        Ok(s) => s,
-        Err(e) => return json_err("invalid_xpub", &e),
-    };
-    json_success(json!({ "address": result }))
+        let result = match derive_transparent_addr(xpub_str, &net, child_idx) {
+            Ok(s) => s,
+            Err(e) => return json_err("invalid_xpub", &e),
+        };
+        json_success(json!({ "address": result }))
+    })
 }
 
 /// Derives one transparent child receiver from serialized incoming viewing
@@ -3327,89 +3416,95 @@ pub extern "C" fn zcash_ffi_transparent_address_from_ivk(
     child_index: u32,
     scope: u32,
 ) -> *mut c_char {
-    let ivk_hex = match c_str_to_str(ivk_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null ivk pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "ivk is not valid UTF-8")
-        }
-    };
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let net = match parse_network_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
-    let child = match NonHardenedChildIndex::from_index(child_index) {
-        Some(index) => index,
-        None => return json_err("invalid_child_index", "child_index must be < 2^31"),
-    };
-    let decoded = match hex::decode(ivk_hex) {
-        Ok(bytes) => bytes,
-        Err(_) => return json_err("invalid_ivk", "ivk is not valid hex"),
-    };
-    let key_data: [u8; 65] = match decoded.try_into() {
-        Ok(data) => data,
-        Err(_) => return json_err("invalid_ivk", "ivk must be exactly 65 bytes"),
-    };
+    ffi_guard(panic_json, || {
+        let ivk_hex = match c_str_to_str(ivk_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null ivk pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "ivk is not valid UTF-8")
+            }
+        };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let net = match parse_network_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
+        let child = match NonHardenedChildIndex::from_index(child_index) {
+            Some(index) => index,
+            None => return json_err("invalid_child_index", "child_index must be < 2^31"),
+        };
+        let decoded = match hex::decode(ivk_hex) {
+            Ok(bytes) => bytes,
+            Err(_) => return json_err("invalid_ivk", "ivk is not valid hex"),
+        };
+        let key_data: [u8; 65] = match decoded.try_into() {
+            Ok(data) => data,
+            Err(_) => return json_err("invalid_ivk", "ivk must be exactly 65 bytes"),
+        };
 
-    let (scope_label, address) = match scope {
-        0 => {
-            let ivk = match zcash_transparent::keys::ExternalIvk::deserialize(&key_data) {
-                Ok(ivk) => ivk,
-                Err(e) => return json_err("invalid_ivk", &format!("invalid external ivk: {e:?}")),
-            };
-            match ivk.derive_address(child) {
-                Ok(address) => ("external", address),
-                Err(e) => {
-                    return json_err(
-                        "derivation_error",
-                        &format!("address derivation error: {e:?}"),
-                    )
+        let (scope_label, address) = match scope {
+            0 => {
+                let ivk = match zcash_transparent::keys::ExternalIvk::deserialize(&key_data) {
+                    Ok(ivk) => ivk,
+                    Err(e) => {
+                        return json_err("invalid_ivk", &format!("invalid external ivk: {e:?}"))
+                    }
+                };
+                match ivk.derive_address(child) {
+                    Ok(address) => ("external", address),
+                    Err(e) => {
+                        return json_err(
+                            "derivation_error",
+                            &format!("address derivation error: {e:?}"),
+                        )
+                    }
                 }
             }
-        }
-        1 => {
-            let ivk = match zcash_transparent::keys::InternalIvk::deserialize(&key_data) {
-                Ok(ivk) => ivk,
-                Err(e) => return json_err("invalid_ivk", &format!("invalid internal ivk: {e:?}")),
-            };
-            match ivk.derive_address(child) {
-                Ok(address) => ("internal", address),
-                Err(e) => {
-                    return json_err(
-                        "derivation_error",
-                        &format!("address derivation error: {e:?}"),
-                    )
+            1 => {
+                let ivk = match zcash_transparent::keys::InternalIvk::deserialize(&key_data) {
+                    Ok(ivk) => ivk,
+                    Err(e) => {
+                        return json_err("invalid_ivk", &format!("invalid internal ivk: {e:?}"))
+                    }
+                };
+                match ivk.derive_address(child) {
+                    Ok(address) => ("internal", address),
+                    Err(e) => {
+                        return json_err(
+                            "derivation_error",
+                            &format!("address derivation error: {e:?}"),
+                        )
+                    }
                 }
             }
-        }
-        _ => {
-            return json_err(
-                "invalid_scope",
-                "scope must be external (0) or internal (1)",
-            )
-        }
-    };
-    let encoded = match net {
-        Network::MainNetwork => Address::Transparent(address).encode(&MainNetwork),
-        Network::TestNetwork => Address::Transparent(address).encode(&TestNetwork),
-    };
-    json_success(json!({
-        "address": encoded,
-        "child_index": child_index,
-        "scope": scope_label,
-    }))
+            _ => {
+                return json_err(
+                    "invalid_scope",
+                    "scope must be external (0) or internal (1)",
+                )
+            }
+        };
+        let encoded = match net {
+            Network::MainNetwork => Address::Transparent(address).encode(&MainNetwork),
+            Network::TestNetwork => Address::Transparent(address).encode(&TestNetwork),
+        };
+        json_success(json!({
+            "address": encoded,
+            "child_index": child_index,
+            "scope": scope_label,
+        }))
+    })
 }
 
 fn derive_transparent_addr(
@@ -3453,79 +3548,87 @@ pub extern "C" fn zcash_ffi_decode_transaction(
     tx_hex_ptr: *const c_char,
     network_ptr: *const c_char,
 ) -> *mut c_char {
-    let tx_hex = match c_str_to_str(tx_hex_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null transaction pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "transaction is not valid UTF-8")
-        }
-    };
-    let network_label = match c_str_to_str(network_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "network is not valid UTF-8")
-        }
-    };
-    let network = match parse_network_type_label(network_label) {
-        Some(n) => n,
-        None => {
-            return json_err(
-                "unsupported_network",
-                "network must be 'main', 'test', or 'regtest'",
-            )
-        }
-    };
+    ffi_guard(panic_json, || {
+        let tx_hex = match c_str_to_str(tx_hex_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => {
+                return json_err("null_pointer", "null transaction pointer")
+            }
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "transaction is not valid UTF-8")
+            }
+        };
+        let network_label = match c_str_to_str(network_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null network pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "network is not valid UTF-8")
+            }
+        };
+        let network = match parse_network_type_label(network_label) {
+            Some(n) => n,
+            None => {
+                return json_err(
+                    "unsupported_network",
+                    "network must be 'main', 'test', or 'regtest'",
+                )
+            }
+        };
 
-    let bytes = match hex::decode(tx_hex.trim()) {
-        Ok(b) => b,
-        Err(_) => return json_err("invalid_hex", "transaction is not valid hex"),
-    };
-    if bytes.is_empty() {
-        return json_err("invalid_transaction", "transaction is empty");
-    }
+        let bytes = match hex::decode(tx_hex.trim()) {
+            Ok(b) => b,
+            Err(_) => return json_err("invalid_hex", "transaction is not valid hex"),
+        };
+        if bytes.is_empty() {
+            return json_err("invalid_transaction", "transaction is empty");
+        }
 
-    match decode_transaction_json(&bytes, network) {
-        Ok(value) => json_success(value),
-        Err(()) => json_err("invalid_transaction", "could not decode transaction"),
-    }
+        match decode_transaction_json(&bytes, network) {
+            Ok(value) => json_success(value),
+            Err(()) => json_err("invalid_transaction", "could not decode transaction"),
+        }
+    })
 }
 
 /// `txid` is in display order; `auth_digest` is in internal order, null before v5.
 #[no_mangle]
 pub extern "C" fn zcash_ffi_transaction_txid(tx_hex_ptr: *const c_char) -> *mut c_char {
-    let tx_hex = match c_str_to_str(tx_hex_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null transaction pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "transaction is not valid UTF-8")
-        }
-    };
+    ffi_guard(panic_json, || {
+        let tx_hex = match c_str_to_str(tx_hex_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => {
+                return json_err("null_pointer", "null transaction pointer")
+            }
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "transaction is not valid UTF-8")
+            }
+        };
 
-    let bytes = match hex::decode(tx_hex.trim()) {
-        Ok(b) => b,
-        Err(_) => return json_err("invalid_hex", "transaction is not valid hex"),
-    };
-    if bytes.is_empty() {
-        return json_err("invalid_transaction", "transaction is empty");
-    }
-
-    match read_full_transaction(&bytes) {
-        Ok(tx) => {
-            // ZIP 244 auth digests apply to v5 and to v6 (ZIP 229).
-            let auth_digest = match tx.version() {
-                TxVersion::V5 | TxVersion::V6 => {
-                    Value::from(hex::encode(tx.auth_commitment().as_bytes()))
-                }
-                _ => Value::Null,
-            };
-            json_success(json!({
-                "txid": tx.txid().to_string(),
-                "auth_digest": auth_digest,
-            }))
+        let bytes = match hex::decode(tx_hex.trim()) {
+            Ok(b) => b,
+            Err(_) => return json_err("invalid_hex", "transaction is not valid hex"),
+        };
+        if bytes.is_empty() {
+            return json_err("invalid_transaction", "transaction is empty");
         }
-        Err(()) => json_err("invalid_transaction", "could not decode transaction"),
-    }
+
+        match read_full_transaction(&bytes) {
+            Ok(tx) => {
+                // ZIP 244 auth digests apply to v5 and to v6 (ZIP 229).
+                let auth_digest = match tx.version() {
+                    TxVersion::V5 | TxVersion::V6 => {
+                        Value::from(hex::encode(tx.auth_commitment().as_bytes()))
+                    }
+                    _ => Value::Null,
+                };
+                json_success(json!({
+                    "txid": tx.txid().to_string(),
+                    "auth_digest": auth_digest,
+                }))
+            }
+            Err(()) => json_err("invalid_transaction", "could not decode transaction"),
+        }
+    })
 }
 
 /// Deterministic: the transparent bundle has no randomness and signing uses RFC 6979 nonces.
@@ -3533,88 +3636,94 @@ pub extern "C" fn zcash_ffi_transaction_txid(tx_hex_ptr: *const c_char) -> *mut 
 pub extern "C" fn zcash_ffi_build_transparent_transaction(
     request_ptr: *const c_char,
 ) -> *mut c_char {
-    let request = match c_str_to_str(request_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "request is not valid UTF-8")
-        }
-    };
-
-    #[cfg(not(feature = "transparent-tx-build"))]
-    {
-        let _ = request;
-        json_err(
-            "experimental_feature_disabled",
-            "transparent transaction building requires the experimental \
-             'transparent-tx-build' native feature, which is disabled in this build",
-        )
-    }
-
-    #[cfg(feature = "transparent-tx-build")]
-    {
-        let value: Value = match serde_json::from_str(request) {
-            Ok(v) => v,
-            Err(_) => return json_err("invalid_json", "request is not valid JSON"),
+    ffi_guard(panic_json, || {
+        let request = match c_str_to_str(request_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "request is not valid UTF-8")
+            }
         };
-        match transparent_build::build_transparent_transaction_json(&value) {
-            Ok(v) => json_success(v),
-            Err((category, message)) => json_err(&category, &message),
+
+        #[cfg(not(feature = "transparent-tx-build"))]
+        {
+            let _ = request;
+            json_err(
+                "experimental_feature_disabled",
+                "transparent transaction building requires the experimental \
+             'transparent-tx-build' native feature, which is disabled in this build",
+            )
         }
-    }
+
+        #[cfg(feature = "transparent-tx-build")]
+        {
+            let value: Value = match serde_json::from_str(request) {
+                Ok(v) => v,
+                Err(_) => return json_err("invalid_json", "request is not valid JSON"),
+            };
+            match transparent_build::build_transparent_transaction_json(&value) {
+                Ok(v) => json_success(v),
+                Err((category, message)) => json_err(&category, &message),
+            }
+        }
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn zcash_ffi_build_sapling_transaction(request_ptr: *const c_char) -> *mut c_char {
-    let request = match c_str_to_str(request_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "request is not valid UTF-8")
-        }
-    };
-
-    #[cfg(not(feature = "sapling-spend-build"))]
-    {
-        let _ = request;
-        json_err(
-            "experimental_feature_disabled",
-            "Sapling spend transaction building requires the experimental \
-             'sapling-spend-build' native feature, which is disabled in this build",
-        )
-    }
-
-    #[cfg(feature = "sapling-spend-build")]
-    {
-        let value: Value = match serde_json::from_str(request) {
-            Ok(v) => v,
-            Err(_) => return json_err("invalid_json", "request is not valid JSON"),
+    ffi_guard(panic_json, || {
+        let request = match c_str_to_str(request_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "request is not valid UTF-8")
+            }
         };
-        match sapling_build::build_sapling_transaction_json(&value) {
-            Ok(v) => json_success(v),
-            Err((category, message)) => json_err(&category, &message),
+
+        #[cfg(not(feature = "sapling-spend-build"))]
+        {
+            let _ = request;
+            json_err(
+                "experimental_feature_disabled",
+                "Sapling spend transaction building requires the experimental \
+             'sapling-spend-build' native feature, which is disabled in this build",
+            )
         }
-    }
+
+        #[cfg(feature = "sapling-spend-build")]
+        {
+            let value: Value = match serde_json::from_str(request) {
+                Ok(v) => v,
+                Err(_) => return json_err("invalid_json", "request is not valid JSON"),
+            };
+            match sapling_build::build_sapling_transaction_json(&value) {
+                Ok(v) => json_success(v),
+                Err((category, message)) => json_err(&category, &message),
+            }
+        }
+    })
 }
 
 /// `mined_height` selects ZIP 212 enforcement and should be given for a mined transaction.
 #[no_mangle]
 pub extern "C" fn zcash_ffi_read_note_memo(request_ptr: *const c_char) -> *mut c_char {
-    let request = match c_str_to_str(request_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "request is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let request = match c_str_to_str(request_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "request is not valid UTF-8")
+            }
+        };
+        let value: Value = match serde_json::from_str(request) {
+            Ok(v) => v,
+            Err(_) => return json_err("invalid_json", "request is not valid JSON"),
+        };
+        match memo_read::read_note_memo_json(&value) {
+            Ok(v) => json_success(v),
+            Err((category, message)) => json_err(&category, &message),
         }
-    };
-    let value: Value = match serde_json::from_str(request) {
-        Ok(v) => v,
-        Err(_) => return json_err("invalid_json", "request is not valid JSON"),
-    };
-    match memo_read::read_note_memo_json(&value) {
-        Ok(v) => json_success(v),
-        Err((category, message)) => json_err(&category, &message),
-    }
+    })
 }
 
 /// Every output of a transaction that the key opens, with its memo, from one
@@ -3622,108 +3731,116 @@ pub extern "C" fn zcash_ffi_read_note_memo(request_ptr: *const c_char) -> *mut c
 /// `pool` and `output_index`.
 #[no_mangle]
 pub extern "C" fn zcash_ffi_read_transaction_memos(request_ptr: *const c_char) -> *mut c_char {
-    let request = match c_str_to_str(request_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "request is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let request = match c_str_to_str(request_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "request is not valid UTF-8")
+            }
+        };
+        let value: Value = match serde_json::from_str(request) {
+            Ok(v) => v,
+            Err(_) => return json_err("invalid_json", "request is not valid JSON"),
+        };
+        match memo_read::read_transaction_memos_json(&value) {
+            Ok(v) => json_success(v),
+            Err((category, message)) => json_err(&category, &message),
         }
-    };
-    let value: Value = match serde_json::from_str(request) {
-        Ok(v) => v,
-        Err(_) => return json_err("invalid_json", "request is not valid JSON"),
-    };
-    match memo_read::read_transaction_memos_json(&value) {
-        Ok(v) => json_success(v),
-        Err((category, message)) => json_err(&category, &message),
-    }
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn zcash_ffi_compact_blocks_from_raw_blocks(
     request_ptr: *const c_char,
 ) -> *mut c_char {
-    let request = match c_str_to_str(request_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "request is not valid UTF-8")
+    ffi_guard(panic_json, || {
+        let request = match c_str_to_str(request_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "request is not valid UTF-8")
+            }
+        };
+        let value: Value = match serde_json::from_str(request) {
+            Ok(v) => v,
+            Err(_) => return json_err("invalid_json", "request is not valid JSON"),
+        };
+        match compact_block_adapter::compact_blocks_from_raw_blocks_json(&value) {
+            Ok(v) => json_success(v),
+            Err((category, message)) => json_err(&category, &message),
         }
-    };
-    let value: Value = match serde_json::from_str(request) {
-        Ok(v) => v,
-        Err(_) => return json_err("invalid_json", "request is not valid JSON"),
-    };
-    match compact_block_adapter::compact_blocks_from_raw_blocks_json(&value) {
-        Ok(v) => json_success(v),
-        Err((category, message)) => json_err(&category, &message),
-    }
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn zcash_ffi_build_orchard_transaction(request_ptr: *const c_char) -> *mut c_char {
-    let request = match c_str_to_str(request_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "request is not valid UTF-8")
-        }
-    };
-
-    #[cfg(not(feature = "orchard-tx-build"))]
-    {
-        let _ = request;
-        json_err(
-            "experimental_feature_disabled",
-            "Orchard transaction building requires the experimental \
-             'orchard-tx-build' native feature, which is disabled in this build",
-        )
-    }
-
-    #[cfg(feature = "orchard-tx-build")]
-    {
-        let value: Value = match serde_json::from_str(request) {
-            Ok(v) => v,
-            Err(_) => return json_err("invalid_json", "request is not valid JSON"),
+    ffi_guard(panic_json, || {
+        let request = match c_str_to_str(request_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "request is not valid UTF-8")
+            }
         };
-        match orchard_build::build_orchard_transaction_json(&value) {
-            Ok(v) => json_success(v),
-            Err((category, message)) => json_err(&category, &message),
+
+        #[cfg(not(feature = "orchard-tx-build"))]
+        {
+            let _ = request;
+            json_err(
+                "experimental_feature_disabled",
+                "Orchard transaction building requires the experimental \
+             'orchard-tx-build' native feature, which is disabled in this build",
+            )
         }
-    }
+
+        #[cfg(feature = "orchard-tx-build")]
+        {
+            let value: Value = match serde_json::from_str(request) {
+                Ok(v) => v,
+                Err(_) => return json_err("invalid_json", "request is not valid JSON"),
+            };
+            match orchard_build::build_orchard_transaction_json(&value) {
+                Ok(v) => json_success(v),
+                Err((category, message)) => json_err(&category, &message),
+            }
+        }
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn zcash_ffi_build_ironwood_transaction(request_ptr: *const c_char) -> *mut c_char {
-    let request = match c_str_to_str(request_ptr) {
-        Ok(s) => s,
-        Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
-        Err(FfiStringError::MalformedUtf8) => {
-            return json_err("malformed_utf8", "request is not valid UTF-8")
-        }
-    };
-
-    #[cfg(not(feature = "ironwood-tx-build"))]
-    {
-        let _ = request;
-        json_err(
-            "experimental_feature_disabled",
-            "Ironwood transaction building requires the experimental \
-             'ironwood-tx-build' native feature, which is disabled in this build",
-        )
-    }
-
-    #[cfg(feature = "ironwood-tx-build")]
-    {
-        let value: Value = match serde_json::from_str(request) {
-            Ok(v) => v,
-            Err(_) => return json_err("invalid_json", "request is not valid JSON"),
+    ffi_guard(panic_json, || {
+        let request = match c_str_to_str(request_ptr) {
+            Ok(s) => s,
+            Err(FfiStringError::Null) => return json_err("null_pointer", "null request pointer"),
+            Err(FfiStringError::MalformedUtf8) => {
+                return json_err("malformed_utf8", "request is not valid UTF-8")
+            }
         };
-        match ironwood_build::build_ironwood_transaction_json(&value) {
-            Ok(v) => json_success(v),
-            Err((category, message)) => json_err(&category, &message),
+
+        #[cfg(not(feature = "ironwood-tx-build"))]
+        {
+            let _ = request;
+            json_err(
+                "experimental_feature_disabled",
+                "Ironwood transaction building requires the experimental \
+             'ironwood-tx-build' native feature, which is disabled in this build",
+            )
         }
-    }
+
+        #[cfg(feature = "ironwood-tx-build")]
+        {
+            let value: Value = match serde_json::from_str(request) {
+                Ok(v) => v,
+                Err(_) => return json_err("invalid_json", "request is not valid JSON"),
+            };
+            match ironwood_build::build_ironwood_transaction_json(&value) {
+                Ok(v) => json_success(v),
+                Err((category, message)) => json_err(&category, &message),
+            }
+        }
+    })
 }
 
 #[cfg(any(

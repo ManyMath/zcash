@@ -1,5 +1,10 @@
 ## Unreleased
 
+- A panic in the native library comes back as an error where it aborted the
+  process, and the app with it. Every export runs its body under a guard
+  that gives the export's failure value on a panic: an error result with the
+  category `internal_panic`, or, from an export that returns a flag or a
+  number, `false`, an unknown address type, 0 or -1.
 - `readNativeNoteMemo` no longer aborts the process when asked for a Sapling
   output whose value is above the most a transaction can hold, which only a
   forged transaction has: the value check panicked across the FFI boundary.
