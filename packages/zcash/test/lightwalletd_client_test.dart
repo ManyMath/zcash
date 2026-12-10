@@ -113,6 +113,19 @@ void main() {
           ),
         );
 
+    LightwalletdClient withCredentials(_FakeSocks5 started) =>
+        client = LightwalletdClient(
+          host: 'lightwalletd.invalid',
+          port: 9067,
+          useTls: false,
+          socksProxy: Socks5Proxy(
+            host: InternetAddress.loopbackIPv4,
+            port: started.port,
+            username: 'migration',
+            password: 'f00d',
+          ),
+        );
+
     test('asks the proxy for the host by name and talks through it', () async {
       proxy = await _FakeSocks5.start(target: server.port!);
       final client = through(proxy);
@@ -159,6 +172,37 @@ void main() {
             (error) => error.message,
             'message',
             contains('without authentication'),
+          ),
+        ),
+      );
+      expect(proxy.requests, isEmpty);
+    });
+
+    test('authenticates with the credentials it is given', () async {
+      proxy = await _FakeSocks5.start(target: server.port!, method: 2);
+      final client = withCredentials(proxy);
+
+      expect((await client.getInfo()).chainName, 'main');
+      expect(proxy.offered, [2]);
+      expect(proxy.credentials, [('migration', 'f00d')]);
+      expect(proxy.requests, [('lightwalletd.invalid', 9067)]);
+    });
+
+    test('fails the call when the proxy refuses the credentials', () async {
+      proxy = await _FakeSocks5.start(
+        target: server.port!,
+        method: 2,
+        authStatus: 1,
+      );
+      final client = withCredentials(proxy);
+
+      await expectLater(
+        client.getInfo(),
+        throwsA(
+          isA<GrpcError>().having(
+            (error) => error.message,
+            'message',
+            contains('refused the credentials'),
           ),
         ),
       );
@@ -821,18 +865,26 @@ class _FakeStreamer extends CompactTxStreamerServiceBase {
 /// A SOCKS5 proxy that forwards every connection to the local port
 /// [target], whatever host it is asked for, and records what it was asked.
 class _FakeSocks5 {
-  _FakeSocks5._(this._server, this.target, this.reply, this.method);
+  _FakeSocks5._(
+    this._server,
+    this.target,
+    this.reply,
+    this.method,
+    this.authStatus,
+  );
 
   static Future<_FakeSocks5> start({
     required int target,
     int reply = 0,
     int method = 0,
+    int authStatus = 0,
   }) async {
     final proxy = _FakeSocks5._(
       await ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
       target,
       reply,
       method,
+      authStatus,
     );
     proxy._server.listen(proxy._serve);
     return proxy;
@@ -844,9 +896,19 @@ class _FakeSocks5 {
   /// The reply code to a CONNECT: 0 grants it.
   final int reply;
 
-  /// The authentication method chosen: 0 is none.
+  /// The authentication method chosen: 0 is none, 2 a username and
+  /// password.
   final int method;
+
+  /// The answer to a username and password: 0 accepts them.
+  final int authStatus;
   final requests = <(String, int)>[];
+
+  /// The authentication method each connection offered.
+  final offered = <int>[];
+
+  /// The username and password each authenticated connection gave.
+  final credentials = <(String, String)>[];
   final _sockets = <Socket>[];
 
   int get port => _server.port;
@@ -863,6 +925,7 @@ class _FakeSocks5 {
     final buffer = BytesBuilder();
     Socket? upstream;
     var greeted = false;
+    var authenticated = false;
     var connecting = false;
     client.listen((data) async {
       if (upstream case final upstream?) {
@@ -874,11 +937,33 @@ class _FakeSocks5 {
       if (!greeted) {
         if (buffer.length < 3) return;
         final greeting = buffer.takeBytes();
-        expect(greeting.sublist(0, 3), [5, 1, 0]);
+        expect(greeting.sublist(0, 2), [5, 1]);
+        offered.add(greeting[2]);
         buffer.add(greeting.sublist(3));
         greeted = true;
         client.add([5, method]);
-        if (method != 0) return;
+        if (method != 0 && method != 2) return;
+        if (method == 0 && greeting[2] != 0) return;
+      }
+      if (method == 2 && !authenticated) {
+        final bytes = buffer.toBytes();
+        if (bytes.length < 2 || bytes.length < 3 + bytes[1]) return;
+        final userEnd = 2 + bytes[1];
+        if (bytes.length < userEnd + 1 + bytes[userEnd]) return;
+        final passEnd = userEnd + 1 + bytes[userEnd];
+        expect(bytes[0], 1);
+        credentials.add((
+          String.fromCharCodes(bytes.sublist(2, userEnd)),
+          String.fromCharCodes(bytes.sublist(userEnd + 1, passEnd)),
+        ));
+        buffer.clear();
+        buffer.add(bytes.sublist(passEnd));
+        authenticated = true;
+        client.add([1, authStatus]);
+        if (authStatus != 0) {
+          await client.close();
+          return;
+        }
       }
       final bytes = buffer.toBytes();
       if (bytes.length < 5 || bytes.length < 7 + bytes[4]) return;

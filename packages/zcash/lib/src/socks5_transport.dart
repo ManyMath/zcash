@@ -6,13 +6,24 @@ import 'dart:typed_data';
 import 'package:grpc/grpc.dart';
 import 'package:http2/transport.dart';
 
-/// A SOCKS5 proxy without authentication, such as the one Tor listens on.
+/// A SOCKS5 proxy, such as the one Tor listens on.
+///
+/// With [username] and [password] the connection authenticates with them
+/// (RFC 1929). Tor gives each pair of credentials circuits of its own, so a
+/// connection made with a fresh pair shares no circuit with any other.
 class Socks5Proxy {
-  const Socks5Proxy({required this.host, required this.port});
+  const Socks5Proxy({
+    required this.host,
+    required this.port,
+    this.username,
+    this.password,
+  }) : assert((username == null) == (password == null));
 
   /// An [InternetAddress] or a host name.
   final Object host;
   final int port;
+  final String? username;
+  final String? password;
 }
 
 /// The proxy refused the connection, or did not answer as a SOCKS5 proxy.
@@ -37,6 +48,25 @@ class Socks5TransportConnector implements ClientTransportConnector {
   }) {
     if (utf8.encode(host).length > 255) {
       throw ArgumentError.value(host, 'host', 'is longer than SOCKS5 allows');
+    }
+    if ((proxy.username == null) != (proxy.password == null)) {
+      throw ArgumentError.value(
+        proxy,
+        'proxy',
+        'has a username without a password, or a password without a username',
+      );
+    }
+    for (final credential in [proxy.username, proxy.password]) {
+      if (credential != null) {
+        final length = utf8.encode(credential).length;
+        if (length < 1 || length > 255) {
+          throw ArgumentError.value(
+            proxy,
+            'proxy',
+            'has a credential of a length SOCKS5 does not allow',
+          );
+        }
+      }
     }
     if (port < 1 || port > 65535) {
       throw ArgumentError.value(port, 'port', 'is not a port');
@@ -102,13 +132,33 @@ class Socks5TransportConnector implements ClientTransportConnector {
   }
 
   Future<void> _negotiate(Socket socket, _Replies replies) async {
-    // Version 5, one method offered: no authentication.
-    socket.add(const [5, 1, 0]);
-    final method = await replies.take(2);
-    if (method[0] != 5 || method[1] != 0) {
-      throw const Socks5Exception(
-        'the proxy does not accept a connection without authentication',
-      );
+    final username = proxy.username;
+    final password = proxy.password;
+    if (username == null || password == null) {
+      // Version 5, one method offered: no authentication.
+      socket.add(const [5, 1, 0]);
+      final method = await replies.take(2);
+      if (method[0] != 5 || method[1] != 0) {
+        throw const Socks5Exception(
+          'the proxy does not accept a connection without authentication',
+        );
+      }
+    } else {
+      // Version 5, one method offered: a username and password.
+      socket.add(const [5, 1, 2]);
+      final method = await replies.take(2);
+      if (method[0] != 5 || method[1] != 2) {
+        throw const Socks5Exception(
+          'the proxy does not accept a username and password',
+        );
+      }
+      final user = utf8.encode(username);
+      final pass = utf8.encode(password);
+      socket.add([1, user.length, ...user, pass.length, ...pass]);
+      final status = await replies.take(2);
+      if (status[0] != 1 || status[1] != 0) {
+        throw const Socks5Exception('the proxy refused the credentials');
+      }
     }
     final name = utf8.encode(host);
     // CONNECT to a host name, which the proxy resolves.
