@@ -1,5 +1,24 @@
-## Unreleased
+## 0.0.3
 
+- Needs `zcash` 0.0.9 (`zcash: ^0.0.9`), whose changes several of the
+  entries below rely on: see its changelog.
+- `planNativeZip318Migration` plans the migration of a wallet's spendable
+  Orchard notes to Ironwood with ZIP 318's reference engine
+  (`zcash_pool_migration` 0.2.0) and returns a `Zip318MigrationPlan`.
+  `buildNativeZip318Preparation` builds and proves one note-preparation
+  transaction of the plan: it spends the given Orchard notes at the anchor
+  they share and pays each requested value to the account's internal Orchard
+  address, in an Orchard bundle of 16 actions with no other pool, and the
+  expiry the plan gave it. It refuses before NU6.3, more than 16 notes spent
+  or made, and notes that do not hold the outputs and the fee of 16 actions
+  exactly. Both need the `ironwood-tx-build` feature, which is on by default.
+- A scan with `include_sapling_witnesses` witnesses each Sapling note at its
+  own position in the tree. It took the first leaf of the scan whose
+  commitment equalled the note's, so a wallet paid the same Sapling note
+  twice, which a sender can do, had the first note witnessed at the second
+  one's position and the second note not at all. A leaf at a note's position
+  with another commitment, or a position outside the tree the scan builds,
+  fails the scan with `witness_position_mismatch`.
 - `SaplingProvingParameterCache.resolve` fails with
   `SaplingParameterFailure.storageFailure` when it cannot write a parameter
   file, as on a full disk. It failed with `sourceInterrupted`, which a wallet
@@ -160,17 +179,12 @@
   The wallet state is left unchanged.
 - Build host, Android and iOS native assets with a validated production-wallet
   Cargo feature profile, and expose a runtime capability assertion for apps.
-- Allow `code_assets` 1.2.1 through 2.x so applications can resolve
-  `zcash_flutter` alongside native packages that have not moved to 2.x. The
-  build hook only uses APIs available in 1.2.1.
-
-## 0.0.3
-
-- Moved the build hook dependencies to `hooks: ^2.2.0` and
-  `code_assets: ^2.0.0` (from `^1.0.2` and `^1.0.0`). An app can now depend on
+- The build hook depends on `hooks: ^2.2.0` (from `^1.0.2`) and on
+  `code_assets` 1.2.1 through 2.x (from `^1.0.0`). An app can now depend on
   this package together with `tract_flutter`, whose `tract` dependency needs
-  `hooks` 2; with 0.0.2 pub could not resolve the two together. The build hook
-  in `hook/build.dart` needed no source change.
+  `hooks` 2, and alongside native packages that have not moved to
+  `code_assets` 2; with 0.0.2 pub could not resolve them together. The hook
+  uses only APIs that `code_assets` 1.2.1 has.
 
 ## 0.0.2
 

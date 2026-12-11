@@ -1,5 +1,28 @@
-## Unreleased
+## 0.0.9
 
+- `Zip318MigrationPlan` reads a migration of Orchard funds to Ironwood as
+  ZIP 318's reference engine draws it: the note-preparation transactions in
+  layers (`Zip318PlannedPreparation`), each with its inputs
+  (`Zip318PlannedInput`, a wallet note by index or an output of an earlier
+  layer), its outputs (`Zip318PlannedOutput`) and its broadcast and expiry
+  heights; the transfers, shuffled, with their amounts, funding values and
+  heights (`Zip318PlannedTransfer`); the notes that fund a transfer as they
+  are (`directFunding`); what stays in Orchard; and the fees. zcash_flutter's
+  `planNativeZip318Migration` returns one.
+- `LightwalletdClient.getBlockRange` no longer puts `rpcTimeout` on the whole
+  stream. A range is as long as its blocks are big, and one of full blocks
+  over a slow link or Tor did not arrive within the deadline, so a scan
+  failed at the same height on every refresh. The stream fails with a
+  `TimeoutException` when a block does not come within `rpcTimeout` of the
+  one before it, or of the request.
+- `Socks5Proxy` takes an optional `username` and `password`, which the
+  connector offers with RFC 1929 authentication instead of none. Tor gives
+  each pair of credentials circuits of its own, so a client made with a
+  fresh pair shares no circuit with the others. A credential that is empty
+  or over 255 bytes, or a username without a password, is refused with an
+  `ArgumentError` when the connector is made, and a proxy that does not take
+  the method, or refuses the credentials, fails the call with a
+  `Socks5Exception` that says so.
 - `fetchAddressUtxosInPages` refuses a full page that goes on past the
   height it starts at with no output the pages before it gave, as from a
   node that repeats itself, and takes `chainHeight`, above which it refuses

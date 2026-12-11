@@ -4,8 +4,8 @@ description: >-
   Rust crate: key derivation, compact-block scanning, transaction building
   and lightwalletd sync.
 version: 0.0.3
-repository: https://github.com/ManyMath/zcash/tree/main/packages/zcash_flutter
-issue_tracker: https://github.com/ManyMath/zcash/issues
+repository: https://github.com/cypherstack/zcash/tree/main/packages/zcash_flutter
+issue_tracker: https://github.com/cypherstack/zcash/issues
 topics:
   - zcash
   - cryptocurrency
@@ -17,7 +17,7 @@ environment:
   sdk: '>=3.10.0 <4.0.0'
 
 dependencies:
-  zcash: ^0.0.8
+  zcash: ^0.0.9
   ffi: ^2.1.0
   hooks: ^2.2.0
   code_assets: '>=1.2.1 <3.0.0'
