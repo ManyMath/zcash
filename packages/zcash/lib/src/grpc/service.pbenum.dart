@@ -15,13 +15,18 @@ import 'package:protobuf/protobuf.dart' as $pb;
 
 /// An identifier for a Zcash value pool.
 class PoolType extends $pb.ProtobufEnum {
-  static const PoolType POOL_TYPE_INVALID = PoolType._(0, _omitEnumNames ? '' : 'POOL_TYPE_INVALID');
-  static const PoolType TRANSPARENT = PoolType._(1, _omitEnumNames ? '' : 'TRANSPARENT');
-  static const PoolType SAPLING = PoolType._(2, _omitEnumNames ? '' : 'SAPLING');
-  static const PoolType ORCHARD = PoolType._(3, _omitEnumNames ? '' : 'ORCHARD');
-  static const PoolType IRONWOOD = PoolType._(4, _omitEnumNames ? '' : 'IRONWOOD');
+  static const PoolType POOL_TYPE_INVALID =
+      PoolType._(0, _omitEnumNames ? '' : 'POOL_TYPE_INVALID');
+  static const PoolType TRANSPARENT =
+      PoolType._(1, _omitEnumNames ? '' : 'TRANSPARENT');
+  static const PoolType SAPLING =
+      PoolType._(2, _omitEnumNames ? '' : 'SAPLING');
+  static const PoolType ORCHARD =
+      PoolType._(3, _omitEnumNames ? '' : 'ORCHARD');
+  static const PoolType IRONWOOD =
+      PoolType._(4, _omitEnumNames ? '' : 'IRONWOOD');
 
-  static const $core.List<PoolType> values = <PoolType> [
+  static const $core.List<PoolType> values = <PoolType>[
     POOL_TYPE_INVALID,
     TRANSPARENT,
     SAPLING,
@@ -29,28 +34,32 @@ class PoolType extends $pb.ProtobufEnum {
     IRONWOOD,
   ];
 
-  static final $core.Map<$core.int, PoolType> _byValue = $pb.ProtobufEnum.initByValue(values);
+  static final $core.Map<$core.int, PoolType> _byValue =
+      $pb.ProtobufEnum.initByValue(values);
   static PoolType? valueOf($core.int value) => _byValue[value];
 
   const PoolType._(super.v, super.n);
 }
 
 class ShieldedProtocol extends $pb.ProtobufEnum {
-  static const ShieldedProtocol sapling = ShieldedProtocol._(0, _omitEnumNames ? '' : 'sapling');
-  static const ShieldedProtocol orchard = ShieldedProtocol._(1, _omitEnumNames ? '' : 'orchard');
-  static const ShieldedProtocol ironwood = ShieldedProtocol._(2, _omitEnumNames ? '' : 'ironwood');
+  static const ShieldedProtocol sapling =
+      ShieldedProtocol._(0, _omitEnumNames ? '' : 'sapling');
+  static const ShieldedProtocol orchard =
+      ShieldedProtocol._(1, _omitEnumNames ? '' : 'orchard');
+  static const ShieldedProtocol ironwood =
+      ShieldedProtocol._(2, _omitEnumNames ? '' : 'ironwood');
 
-  static const $core.List<ShieldedProtocol> values = <ShieldedProtocol> [
+  static const $core.List<ShieldedProtocol> values = <ShieldedProtocol>[
     sapling,
     orchard,
     ironwood,
   ];
 
-  static final $core.Map<$core.int, ShieldedProtocol> _byValue = $pb.ProtobufEnum.initByValue(values);
+  static final $core.Map<$core.int, ShieldedProtocol> _byValue =
+      $pb.ProtobufEnum.initByValue(values);
   static ShieldedProtocol? valueOf($core.int value) => _byValue[value];
 
   const ShieldedProtocol._(super.v, super.n);
 }
-
 
 const _omitEnumNames = $core.bool.fromEnvironment('protobuf.omit_enum_names');

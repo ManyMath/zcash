@@ -72,9 +72,8 @@ void _runCapabilities({required bool asJson}) {
 
   if (asJson) {
     stdout.writeln(
-      const JsonEncoder.withIndent(
-        '  ',
-      ).convert({'zcash_ffi_version': version, ...capabilities.toJson()}),
+      const JsonEncoder.withIndent('  ')
+          .convert({'zcash_ffi_version': version, ...capabilities.toJson()}),
     );
     return;
   }

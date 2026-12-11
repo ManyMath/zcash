@@ -25,34 +25,31 @@ const _regtestUfvk =
 
 void main() {
   group('zcash_cli', () {
-    test(
-      'dart run zcash_cli derive prints stable native-assets labels without ZCASH_FFI_LIB',
-      () async {
-        final environment = Map<String, String>.of(Platform.environment)
-          ..remove('ZCASH_FFI_LIB');
-        final packageDir = _packageDirectory();
-        final result = await Process.run(
-          Platform.resolvedExecutable,
-          ['run', 'zcash_cli', 'derive'],
-          environment: environment,
-          includeParentEnvironment: false,
-          workingDirectory: packageDir.path,
-        );
+    test('dart run zcash_cli derive prints stable native-assets labels without ZCASH_FFI_LIB', () async {
+      final environment = Map<String, String>.of(Platform.environment)
+        ..remove('ZCASH_FFI_LIB');
+      final packageDir = _packageDirectory();
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        ['run', 'zcash_cli', 'derive'],
+        environment: environment,
+        includeParentEnvironment: false,
+        workingDirectory: packageDir.path,
+      );
 
-        expect(
-          result.exitCode,
-          0,
-          reason: 'stdout:\n${result.stdout}\nstderr:\n${result.stderr}',
-        );
-        final stdout = result.stdout as String;
-        expect(stdout, contains(RegExp(r'zcash_ffi_version: \d+\.\d+\.\d+')));
-        expect(stdout, contains('ufvk: uviewtest'));
-        expect(stdout, contains('unified_address: uregtest'));
-        expect(stdout, contains('sapling: zregtestsapling'));
-        expect(stdout, contains('orchard: uregtest'));
-        expect(stdout, contains('transparent: tm'));
-      },
-    );
+      expect(
+        result.exitCode,
+        0,
+        reason: 'stdout:\n${result.stdout}\nstderr:\n${result.stderr}',
+      );
+      final stdout = result.stdout as String;
+      expect(stdout, contains(RegExp(r'zcash_ffi_version: \d+\.\d+\.\d+')));
+      expect(stdout, contains('ufvk: uviewtest'));
+      expect(stdout, contains('unified_address: uregtest'));
+      expect(stdout, contains('sapling: zregtestsapling'));
+      expect(stdout, contains('orchard: uregtest'));
+      expect(stdout, contains('transparent: tm'));
+    });
 
     test('dart run zcash_cli capabilities prints native version and capability '
         'statuses without secrets', () async {

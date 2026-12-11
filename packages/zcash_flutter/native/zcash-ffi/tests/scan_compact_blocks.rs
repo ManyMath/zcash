@@ -1337,7 +1337,10 @@ fn scan_gives_two_notes_with_one_commitment_the_witness_of_each_position() {
     .to_string();
     let out = scan_json(&ufvk_str, "test", &payload);
 
-    assert!(out.get("error").is_none(), "unexpected scanner error: {out}");
+    assert!(
+        out.get("error").is_none(),
+        "unexpected scanner error: {out}"
+    );
     assert_eq!(out["discovered_notes"], 2, "{out}");
     let notes = out["notes"].as_array().unwrap();
     let mut positions = Vec::new();
@@ -1352,7 +1355,11 @@ fn scan_gives_two_notes_with_one_commitment_the_witness_of_each_position() {
     }
     positions.sort();
     positions.dedup();
-    assert_eq!(positions.len(), 2, "each note is witnessed at its own position");
+    assert_eq!(
+        positions.len(),
+        2,
+        "each note is witnessed at its own position"
+    );
     assert_ne!(notes[0]["nullifier"], notes[1]["nullifier"]);
 }
 

@@ -39,25 +39,33 @@ class BlockID extends $pb.GeneratedMessage {
     return $result;
   }
   BlockID._() : super();
-  factory BlockID.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory BlockID.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory BlockID.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory BlockID.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'BlockID', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..a<$fixnum.Int64>(1, _omitFieldNames ? '' : 'height', $pb.PbFieldType.OU6, defaultOrMaker: $fixnum.Int64.ZERO)
-    ..a<$core.List<$core.int>>(2, _omitFieldNames ? '' : 'hash', $pb.PbFieldType.OY)
-    ..hasRequiredFields = false
-  ;
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'BlockID',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..a<$fixnum.Int64>(1, _omitFieldNames ? '' : 'height', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$core.List<$core.int>>(
+        2, _omitFieldNames ? '' : 'hash', $pb.PbFieldType.OY)
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   BlockID clone() => BlockID()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  BlockID copyWith(void Function(BlockID) updates) => super.copyWith((message) => updates(message as BlockID)) as BlockID;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  BlockID copyWith(void Function(BlockID) updates) =>
+      super.copyWith((message) => updates(message as BlockID)) as BlockID;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -66,13 +74,17 @@ class BlockID extends $pb.GeneratedMessage {
   BlockID createEmptyInstance() => create();
   static $pb.PbList<BlockID> createRepeated() => $pb.PbList<BlockID>();
   @$core.pragma('dart2js:noInline')
-  static BlockID getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<BlockID>(create);
+  static BlockID getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<BlockID>(create);
   static BlockID? _defaultInstance;
 
   @$pb.TagNumber(1)
   $fixnum.Int64 get height => $_getI64(0);
   @$pb.TagNumber(1)
-  set height($fixnum.Int64 v) { $_setInt64(0, v); }
+  set height($fixnum.Int64 v) {
+    $_setInt64(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasHeight() => $_has(0);
   @$pb.TagNumber(1)
@@ -81,7 +93,10 @@ class BlockID extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   $core.List<$core.int> get hash => $_getN(1);
   @$pb.TagNumber(2)
-  set hash($core.List<$core.int> v) { $_setBytes(1, v); }
+  set hash($core.List<$core.int> v) {
+    $_setBytes(1, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasHash() => $_has(1);
   @$pb.TagNumber(2)
@@ -117,26 +132,37 @@ class BlockRange extends $pb.GeneratedMessage {
     return $result;
   }
   BlockRange._() : super();
-  factory BlockRange.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory BlockRange.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory BlockRange.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory BlockRange.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'BlockRange', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..aOM<BlockID>(1, _omitFieldNames ? '' : 'start', subBuilder: BlockID.create)
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'BlockRange',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..aOM<BlockID>(1, _omitFieldNames ? '' : 'start',
+        subBuilder: BlockID.create)
     ..aOM<BlockID>(2, _omitFieldNames ? '' : 'end', subBuilder: BlockID.create)
-    ..pc<PoolType>(3, _omitFieldNames ? '' : 'poolTypes', $pb.PbFieldType.KE, protoName: 'poolTypes', valueOf: PoolType.valueOf, enumValues: PoolType.values, defaultEnumValue: PoolType.POOL_TYPE_INVALID)
-    ..hasRequiredFields = false
-  ;
+    ..pc<PoolType>(3, _omitFieldNames ? '' : 'poolTypes', $pb.PbFieldType.KE,
+        protoName: 'poolTypes',
+        valueOf: PoolType.valueOf,
+        enumValues: PoolType.values,
+        defaultEnumValue: PoolType.POOL_TYPE_INVALID)
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   BlockRange clone() => BlockRange()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  BlockRange copyWith(void Function(BlockRange) updates) => super.copyWith((message) => updates(message as BlockRange)) as BlockRange;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  BlockRange copyWith(void Function(BlockRange) updates) =>
+      super.copyWith((message) => updates(message as BlockRange)) as BlockRange;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -145,13 +171,17 @@ class BlockRange extends $pb.GeneratedMessage {
   BlockRange createEmptyInstance() => create();
   static $pb.PbList<BlockRange> createRepeated() => $pb.PbList<BlockRange>();
   @$core.pragma('dart2js:noInline')
-  static BlockRange getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<BlockRange>(create);
+  static BlockRange getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<BlockRange>(create);
   static BlockRange? _defaultInstance;
 
   @$pb.TagNumber(1)
   BlockID get start => $_getN(0);
   @$pb.TagNumber(1)
-  set start(BlockID v) { $_setField(1, v); }
+  set start(BlockID v) {
+    $_setField(1, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasStart() => $_has(0);
   @$pb.TagNumber(1)
@@ -162,7 +192,10 @@ class BlockRange extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   BlockID get end => $_getN(1);
   @$pb.TagNumber(2)
-  set end(BlockID v) { $_setField(2, v); }
+  set end(BlockID v) {
+    $_setField(2, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasEnd() => $_has(1);
   @$pb.TagNumber(2)
@@ -196,26 +229,35 @@ class TxFilter extends $pb.GeneratedMessage {
     return $result;
   }
   TxFilter._() : super();
-  factory TxFilter.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory TxFilter.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory TxFilter.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory TxFilter.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'TxFilter', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..aOM<BlockID>(1, _omitFieldNames ? '' : 'block', subBuilder: BlockID.create)
-    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'index', $pb.PbFieldType.OU6, defaultOrMaker: $fixnum.Int64.ZERO)
-    ..a<$core.List<$core.int>>(3, _omitFieldNames ? '' : 'hash', $pb.PbFieldType.OY)
-    ..hasRequiredFields = false
-  ;
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'TxFilter',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..aOM<BlockID>(1, _omitFieldNames ? '' : 'block',
+        subBuilder: BlockID.create)
+    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'index', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$core.List<$core.int>>(
+        3, _omitFieldNames ? '' : 'hash', $pb.PbFieldType.OY)
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   TxFilter clone() => TxFilter()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  TxFilter copyWith(void Function(TxFilter) updates) => super.copyWith((message) => updates(message as TxFilter)) as TxFilter;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  TxFilter copyWith(void Function(TxFilter) updates) =>
+      super.copyWith((message) => updates(message as TxFilter)) as TxFilter;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -224,13 +266,17 @@ class TxFilter extends $pb.GeneratedMessage {
   TxFilter createEmptyInstance() => create();
   static $pb.PbList<TxFilter> createRepeated() => $pb.PbList<TxFilter>();
   @$core.pragma('dart2js:noInline')
-  static TxFilter getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<TxFilter>(create);
+  static TxFilter getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<TxFilter>(create);
   static TxFilter? _defaultInstance;
 
   @$pb.TagNumber(1)
   BlockID get block => $_getN(0);
   @$pb.TagNumber(1)
-  set block(BlockID v) { $_setField(1, v); }
+  set block(BlockID v) {
+    $_setField(1, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasBlock() => $_has(0);
   @$pb.TagNumber(1)
@@ -241,7 +287,10 @@ class TxFilter extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   $fixnum.Int64 get index => $_getI64(1);
   @$pb.TagNumber(2)
-  set index($fixnum.Int64 v) { $_setInt64(1, v); }
+  set index($fixnum.Int64 v) {
+    $_setInt64(1, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasIndex() => $_has(1);
   @$pb.TagNumber(2)
@@ -250,7 +299,10 @@ class TxFilter extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   $core.List<$core.int> get hash => $_getN(2);
   @$pb.TagNumber(3)
-  set hash($core.List<$core.int> v) { $_setBytes(2, v); }
+  set hash($core.List<$core.int> v) {
+    $_setBytes(2, v);
+  }
+
   @$pb.TagNumber(3)
   $core.bool hasHash() => $_has(2);
   @$pb.TagNumber(3)
@@ -278,41 +330,55 @@ class RawTransaction extends $pb.GeneratedMessage {
     return $result;
   }
   RawTransaction._() : super();
-  factory RawTransaction.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory RawTransaction.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory RawTransaction.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory RawTransaction.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'RawTransaction', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..a<$core.List<$core.int>>(1, _omitFieldNames ? '' : 'data', $pb.PbFieldType.OY)
-    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'height', $pb.PbFieldType.OU6, defaultOrMaker: $fixnum.Int64.ZERO)
-    ..hasRequiredFields = false
-  ;
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RawTransaction',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..a<$core.List<$core.int>>(
+        1, _omitFieldNames ? '' : 'data', $pb.PbFieldType.OY)
+    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'height', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   RawTransaction clone() => RawTransaction()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  RawTransaction copyWith(void Function(RawTransaction) updates) => super.copyWith((message) => updates(message as RawTransaction)) as RawTransaction;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  RawTransaction copyWith(void Function(RawTransaction) updates) =>
+      super.copyWith((message) => updates(message as RawTransaction))
+          as RawTransaction;
 
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
   static RawTransaction create() => RawTransaction._();
   RawTransaction createEmptyInstance() => create();
-  static $pb.PbList<RawTransaction> createRepeated() => $pb.PbList<RawTransaction>();
+  static $pb.PbList<RawTransaction> createRepeated() =>
+      $pb.PbList<RawTransaction>();
   @$core.pragma('dart2js:noInline')
-  static RawTransaction getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<RawTransaction>(create);
+  static RawTransaction getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RawTransaction>(create);
   static RawTransaction? _defaultInstance;
 
   /// The serialized representation of the Zcash transaction.
   @$pb.TagNumber(1)
   $core.List<$core.int> get data => $_getN(0);
   @$pb.TagNumber(1)
-  set data($core.List<$core.int> v) { $_setBytes(0, v); }
+  set data($core.List<$core.int> v) {
+    $_setBytes(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasData() => $_has(0);
   @$pb.TagNumber(1)
@@ -339,7 +405,10 @@ class RawTransaction extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   $fixnum.Int64 get height => $_getI64(1);
   @$pb.TagNumber(2)
-  set height($fixnum.Int64 v) { $_setInt64(1, v); }
+  set height($fixnum.Int64 v) {
+    $_setInt64(1, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasHeight() => $_has(1);
   @$pb.TagNumber(2)
@@ -364,40 +433,53 @@ class SendResponse extends $pb.GeneratedMessage {
     return $result;
   }
   SendResponse._() : super();
-  factory SendResponse.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory SendResponse.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory SendResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory SendResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'SendResponse', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..a<$core.int>(1, _omitFieldNames ? '' : 'errorCode', $pb.PbFieldType.O3, protoName: 'errorCode')
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SendResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..a<$core.int>(1, _omitFieldNames ? '' : 'errorCode', $pb.PbFieldType.O3,
+        protoName: 'errorCode')
     ..aOS(2, _omitFieldNames ? '' : 'errorMessage', protoName: 'errorMessage')
-    ..hasRequiredFields = false
-  ;
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   SendResponse clone() => SendResponse()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  SendResponse copyWith(void Function(SendResponse) updates) => super.copyWith((message) => updates(message as SendResponse)) as SendResponse;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  SendResponse copyWith(void Function(SendResponse) updates) =>
+      super.copyWith((message) => updates(message as SendResponse))
+          as SendResponse;
 
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
   static SendResponse create() => SendResponse._();
   SendResponse createEmptyInstance() => create();
-  static $pb.PbList<SendResponse> createRepeated() => $pb.PbList<SendResponse>();
+  static $pb.PbList<SendResponse> createRepeated() =>
+      $pb.PbList<SendResponse>();
   @$core.pragma('dart2js:noInline')
-  static SendResponse getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SendResponse>(create);
+  static SendResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SendResponse>(create);
   static SendResponse? _defaultInstance;
 
   @$pb.TagNumber(1)
   $core.int get errorCode => $_getIZ(0);
   @$pb.TagNumber(1)
-  set errorCode($core.int v) { $_setSignedInt32(0, v); }
+  set errorCode($core.int v) {
+    $_setSignedInt32(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasErrorCode() => $_has(0);
   @$pb.TagNumber(1)
@@ -406,7 +488,10 @@ class SendResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   $core.String get errorMessage => $_getSZ(1);
   @$pb.TagNumber(2)
-  set errorMessage($core.String v) { $_setString(1, v); }
+  set errorMessage($core.String v) {
+    $_setString(1, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasErrorMessage() => $_has(1);
   @$pb.TagNumber(2)
@@ -417,23 +502,29 @@ class SendResponse extends $pb.GeneratedMessage {
 class ChainSpec extends $pb.GeneratedMessage {
   factory ChainSpec() => create();
   ChainSpec._() : super();
-  factory ChainSpec.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory ChainSpec.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory ChainSpec.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory ChainSpec.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'ChainSpec', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..hasRequiredFields = false
-  ;
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ChainSpec',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   ChainSpec clone() => ChainSpec()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  ChainSpec copyWith(void Function(ChainSpec) updates) => super.copyWith((message) => updates(message as ChainSpec)) as ChainSpec;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  ChainSpec copyWith(void Function(ChainSpec) updates) =>
+      super.copyWith((message) => updates(message as ChainSpec)) as ChainSpec;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -442,7 +533,8 @@ class ChainSpec extends $pb.GeneratedMessage {
   ChainSpec createEmptyInstance() => create();
   static $pb.PbList<ChainSpec> createRepeated() => $pb.PbList<ChainSpec>();
   @$core.pragma('dart2js:noInline')
-  static ChainSpec getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<ChainSpec>(create);
+  static ChainSpec getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<ChainSpec>(create);
   static ChainSpec? _defaultInstance;
 }
 
@@ -450,23 +542,29 @@ class ChainSpec extends $pb.GeneratedMessage {
 class Empty extends $pb.GeneratedMessage {
   factory Empty() => create();
   Empty._() : super();
-  factory Empty.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory Empty.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory Empty.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory Empty.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'Empty', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..hasRequiredFields = false
-  ;
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Empty',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   Empty clone() => Empty()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  Empty copyWith(void Function(Empty) updates) => super.copyWith((message) => updates(message as Empty)) as Empty;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  Empty copyWith(void Function(Empty) updates) =>
+      super.copyWith((message) => updates(message as Empty)) as Empty;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -475,7 +573,8 @@ class Empty extends $pb.GeneratedMessage {
   Empty createEmptyInstance() => create();
   static $pb.PbList<Empty> createRepeated() => $pb.PbList<Empty>();
   @$core.pragma('dart2js:noInline')
-  static Empty getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Empty>(create);
+  static Empty getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Empty>(create);
   static Empty? _defaultInstance;
 }
 
@@ -560,41 +659,60 @@ class LightdInfo extends $pb.GeneratedMessage {
     return $result;
   }
   LightdInfo._() : super();
-  factory LightdInfo.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory LightdInfo.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory LightdInfo.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory LightdInfo.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'LightdInfo', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'LightdInfo',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'version')
     ..aOS(2, _omitFieldNames ? '' : 'vendor')
     ..aOB(3, _omitFieldNames ? '' : 'taddrSupport', protoName: 'taddrSupport')
     ..aOS(4, _omitFieldNames ? '' : 'chainName', protoName: 'chainName')
-    ..a<$fixnum.Int64>(5, _omitFieldNames ? '' : 'saplingActivationHeight', $pb.PbFieldType.OU6, protoName: 'saplingActivationHeight', defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOS(6, _omitFieldNames ? '' : 'consensusBranchId', protoName: 'consensusBranchId')
-    ..a<$fixnum.Int64>(7, _omitFieldNames ? '' : 'blockHeight', $pb.PbFieldType.OU6, protoName: 'blockHeight', defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(5, _omitFieldNames ? '' : 'saplingActivationHeight',
+        $pb.PbFieldType.OU6,
+        protoName: 'saplingActivationHeight',
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..aOS(6, _omitFieldNames ? '' : 'consensusBranchId',
+        protoName: 'consensusBranchId')
+    ..a<$fixnum.Int64>(
+        7, _omitFieldNames ? '' : 'blockHeight', $pb.PbFieldType.OU6,
+        protoName: 'blockHeight', defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOS(8, _omitFieldNames ? '' : 'gitCommit', protoName: 'gitCommit')
     ..aOS(9, _omitFieldNames ? '' : 'branch')
     ..aOS(10, _omitFieldNames ? '' : 'buildDate', protoName: 'buildDate')
     ..aOS(11, _omitFieldNames ? '' : 'buildUser', protoName: 'buildUser')
-    ..a<$fixnum.Int64>(12, _omitFieldNames ? '' : 'estimatedHeight', $pb.PbFieldType.OU6, protoName: 'estimatedHeight', defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        12, _omitFieldNames ? '' : 'estimatedHeight', $pb.PbFieldType.OU6,
+        protoName: 'estimatedHeight', defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOS(13, _omitFieldNames ? '' : 'zcashdBuild', protoName: 'zcashdBuild')
-    ..aOS(14, _omitFieldNames ? '' : 'zcashdSubversion', protoName: 'zcashdSubversion')
-    ..aOS(15, _omitFieldNames ? '' : 'donationAddress', protoName: 'donationAddress')
+    ..aOS(14, _omitFieldNames ? '' : 'zcashdSubversion',
+        protoName: 'zcashdSubversion')
+    ..aOS(15, _omitFieldNames ? '' : 'donationAddress',
+        protoName: 'donationAddress')
     ..aOS(16, _omitFieldNames ? '' : 'upgradeName', protoName: 'upgradeName')
-    ..a<$fixnum.Int64>(17, _omitFieldNames ? '' : 'upgradeHeight', $pb.PbFieldType.OU6, protoName: 'upgradeHeight', defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOS(18, _omitFieldNames ? '' : 'lightwalletProtocolVersion', protoName: 'lightwalletProtocolVersion')
-    ..hasRequiredFields = false
-  ;
+    ..a<$fixnum.Int64>(
+        17, _omitFieldNames ? '' : 'upgradeHeight', $pb.PbFieldType.OU6,
+        protoName: 'upgradeHeight', defaultOrMaker: $fixnum.Int64.ZERO)
+    ..aOS(18, _omitFieldNames ? '' : 'lightwalletProtocolVersion',
+        protoName: 'lightwalletProtocolVersion')
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   LightdInfo clone() => LightdInfo()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  LightdInfo copyWith(void Function(LightdInfo) updates) => super.copyWith((message) => updates(message as LightdInfo)) as LightdInfo;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  LightdInfo copyWith(void Function(LightdInfo) updates) =>
+      super.copyWith((message) => updates(message as LightdInfo)) as LightdInfo;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -603,13 +721,17 @@ class LightdInfo extends $pb.GeneratedMessage {
   LightdInfo createEmptyInstance() => create();
   static $pb.PbList<LightdInfo> createRepeated() => $pb.PbList<LightdInfo>();
   @$core.pragma('dart2js:noInline')
-  static LightdInfo getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<LightdInfo>(create);
+  static LightdInfo getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<LightdInfo>(create);
   static LightdInfo? _defaultInstance;
 
   @$pb.TagNumber(1)
   $core.String get version => $_getSZ(0);
   @$pb.TagNumber(1)
-  set version($core.String v) { $_setString(0, v); }
+  set version($core.String v) {
+    $_setString(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasVersion() => $_has(0);
   @$pb.TagNumber(1)
@@ -618,7 +740,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   $core.String get vendor => $_getSZ(1);
   @$pb.TagNumber(2)
-  set vendor($core.String v) { $_setString(1, v); }
+  set vendor($core.String v) {
+    $_setString(1, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasVendor() => $_has(1);
   @$pb.TagNumber(2)
@@ -627,7 +752,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   $core.bool get taddrSupport => $_getBF(2);
   @$pb.TagNumber(3)
-  set taddrSupport($core.bool v) { $_setBool(2, v); }
+  set taddrSupport($core.bool v) {
+    $_setBool(2, v);
+  }
+
   @$pb.TagNumber(3)
   $core.bool hasTaddrSupport() => $_has(2);
   @$pb.TagNumber(3)
@@ -636,7 +764,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   $core.String get chainName => $_getSZ(3);
   @$pb.TagNumber(4)
-  set chainName($core.String v) { $_setString(3, v); }
+  set chainName($core.String v) {
+    $_setString(3, v);
+  }
+
   @$pb.TagNumber(4)
   $core.bool hasChainName() => $_has(3);
   @$pb.TagNumber(4)
@@ -645,7 +776,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   $fixnum.Int64 get saplingActivationHeight => $_getI64(4);
   @$pb.TagNumber(5)
-  set saplingActivationHeight($fixnum.Int64 v) { $_setInt64(4, v); }
+  set saplingActivationHeight($fixnum.Int64 v) {
+    $_setInt64(4, v);
+  }
+
   @$pb.TagNumber(5)
   $core.bool hasSaplingActivationHeight() => $_has(4);
   @$pb.TagNumber(5)
@@ -654,7 +788,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   $core.String get consensusBranchId => $_getSZ(5);
   @$pb.TagNumber(6)
-  set consensusBranchId($core.String v) { $_setString(5, v); }
+  set consensusBranchId($core.String v) {
+    $_setString(5, v);
+  }
+
   @$pb.TagNumber(6)
   $core.bool hasConsensusBranchId() => $_has(5);
   @$pb.TagNumber(6)
@@ -663,7 +800,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   $fixnum.Int64 get blockHeight => $_getI64(6);
   @$pb.TagNumber(7)
-  set blockHeight($fixnum.Int64 v) { $_setInt64(6, v); }
+  set blockHeight($fixnum.Int64 v) {
+    $_setInt64(6, v);
+  }
+
   @$pb.TagNumber(7)
   $core.bool hasBlockHeight() => $_has(6);
   @$pb.TagNumber(7)
@@ -672,7 +812,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   $core.String get gitCommit => $_getSZ(7);
   @$pb.TagNumber(8)
-  set gitCommit($core.String v) { $_setString(7, v); }
+  set gitCommit($core.String v) {
+    $_setString(7, v);
+  }
+
   @$pb.TagNumber(8)
   $core.bool hasGitCommit() => $_has(7);
   @$pb.TagNumber(8)
@@ -681,7 +824,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(9)
   $core.String get branch => $_getSZ(8);
   @$pb.TagNumber(9)
-  set branch($core.String v) { $_setString(8, v); }
+  set branch($core.String v) {
+    $_setString(8, v);
+  }
+
   @$pb.TagNumber(9)
   $core.bool hasBranch() => $_has(8);
   @$pb.TagNumber(9)
@@ -690,7 +836,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(10)
   $core.String get buildDate => $_getSZ(9);
   @$pb.TagNumber(10)
-  set buildDate($core.String v) { $_setString(9, v); }
+  set buildDate($core.String v) {
+    $_setString(9, v);
+  }
+
   @$pb.TagNumber(10)
   $core.bool hasBuildDate() => $_has(9);
   @$pb.TagNumber(10)
@@ -699,7 +848,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   $core.String get buildUser => $_getSZ(10);
   @$pb.TagNumber(11)
-  set buildUser($core.String v) { $_setString(10, v); }
+  set buildUser($core.String v) {
+    $_setString(10, v);
+  }
+
   @$pb.TagNumber(11)
   $core.bool hasBuildUser() => $_has(10);
   @$pb.TagNumber(11)
@@ -708,7 +860,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(12)
   $fixnum.Int64 get estimatedHeight => $_getI64(11);
   @$pb.TagNumber(12)
-  set estimatedHeight($fixnum.Int64 v) { $_setInt64(11, v); }
+  set estimatedHeight($fixnum.Int64 v) {
+    $_setInt64(11, v);
+  }
+
   @$pb.TagNumber(12)
   $core.bool hasEstimatedHeight() => $_has(11);
   @$pb.TagNumber(12)
@@ -717,7 +872,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(13)
   $core.String get zcashdBuild => $_getSZ(12);
   @$pb.TagNumber(13)
-  set zcashdBuild($core.String v) { $_setString(12, v); }
+  set zcashdBuild($core.String v) {
+    $_setString(12, v);
+  }
+
   @$pb.TagNumber(13)
   $core.bool hasZcashdBuild() => $_has(12);
   @$pb.TagNumber(13)
@@ -726,7 +884,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(14)
   $core.String get zcashdSubversion => $_getSZ(13);
   @$pb.TagNumber(14)
-  set zcashdSubversion($core.String v) { $_setString(13, v); }
+  set zcashdSubversion($core.String v) {
+    $_setString(13, v);
+  }
+
   @$pb.TagNumber(14)
   $core.bool hasZcashdSubversion() => $_has(13);
   @$pb.TagNumber(14)
@@ -735,7 +896,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(15)
   $core.String get donationAddress => $_getSZ(14);
   @$pb.TagNumber(15)
-  set donationAddress($core.String v) { $_setString(14, v); }
+  set donationAddress($core.String v) {
+    $_setString(14, v);
+  }
+
   @$pb.TagNumber(15)
   $core.bool hasDonationAddress() => $_has(14);
   @$pb.TagNumber(15)
@@ -744,7 +908,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(16)
   $core.String get upgradeName => $_getSZ(15);
   @$pb.TagNumber(16)
-  set upgradeName($core.String v) { $_setString(15, v); }
+  set upgradeName($core.String v) {
+    $_setString(15, v);
+  }
+
   @$pb.TagNumber(16)
   $core.bool hasUpgradeName() => $_has(15);
   @$pb.TagNumber(16)
@@ -753,7 +920,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(17)
   $fixnum.Int64 get upgradeHeight => $_getI64(16);
   @$pb.TagNumber(17)
-  set upgradeHeight($fixnum.Int64 v) { $_setInt64(16, v); }
+  set upgradeHeight($fixnum.Int64 v) {
+    $_setInt64(16, v);
+  }
+
   @$pb.TagNumber(17)
   $core.bool hasUpgradeHeight() => $_has(16);
   @$pb.TagNumber(17)
@@ -762,7 +932,10 @@ class LightdInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(18)
   $core.String get lightwalletProtocolVersion => $_getSZ(17);
   @$pb.TagNumber(18)
-  set lightwalletProtocolVersion($core.String v) { $_setString(17, v); }
+  set lightwalletProtocolVersion($core.String v) {
+    $_setString(17, v);
+  }
+
   @$pb.TagNumber(18)
   $core.bool hasLightwalletProtocolVersion() => $_has(17);
   @$pb.TagNumber(18)
@@ -791,40 +964,57 @@ class TransparentAddressBlockFilter extends $pb.GeneratedMessage {
     return $result;
   }
   TransparentAddressBlockFilter._() : super();
-  factory TransparentAddressBlockFilter.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory TransparentAddressBlockFilter.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory TransparentAddressBlockFilter.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory TransparentAddressBlockFilter.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'TransparentAddressBlockFilter', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'TransparentAddressBlockFilter',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'address')
-    ..aOM<BlockRange>(2, _omitFieldNames ? '' : 'range', subBuilder: BlockRange.create)
-    ..hasRequiredFields = false
-  ;
+    ..aOM<BlockRange>(2, _omitFieldNames ? '' : 'range',
+        subBuilder: BlockRange.create)
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
-  TransparentAddressBlockFilter clone() => TransparentAddressBlockFilter()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  TransparentAddressBlockFilter copyWith(void Function(TransparentAddressBlockFilter) updates) => super.copyWith((message) => updates(message as TransparentAddressBlockFilter)) as TransparentAddressBlockFilter;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  TransparentAddressBlockFilter clone() =>
+      TransparentAddressBlockFilter()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  TransparentAddressBlockFilter copyWith(
+          void Function(TransparentAddressBlockFilter) updates) =>
+      super.copyWith(
+              (message) => updates(message as TransparentAddressBlockFilter))
+          as TransparentAddressBlockFilter;
 
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
-  static TransparentAddressBlockFilter create() => TransparentAddressBlockFilter._();
+  static TransparentAddressBlockFilter create() =>
+      TransparentAddressBlockFilter._();
   TransparentAddressBlockFilter createEmptyInstance() => create();
-  static $pb.PbList<TransparentAddressBlockFilter> createRepeated() => $pb.PbList<TransparentAddressBlockFilter>();
+  static $pb.PbList<TransparentAddressBlockFilter> createRepeated() =>
+      $pb.PbList<TransparentAddressBlockFilter>();
   @$core.pragma('dart2js:noInline')
-  static TransparentAddressBlockFilter getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<TransparentAddressBlockFilter>(create);
+  static TransparentAddressBlockFilter getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<TransparentAddressBlockFilter>(create);
   static TransparentAddressBlockFilter? _defaultInstance;
 
   @$pb.TagNumber(1)
   $core.String get address => $_getSZ(0);
   @$pb.TagNumber(1)
-  set address($core.String v) { $_setString(0, v); }
+  set address($core.String v) {
+    $_setString(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasAddress() => $_has(0);
   @$pb.TagNumber(1)
@@ -833,7 +1023,10 @@ class TransparentAddressBlockFilter extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   BlockRange get range => $_getN(1);
   @$pb.TagNumber(2)
-  set range(BlockRange v) { $_setField(2, v); }
+  set range(BlockRange v) {
+    $_setField(2, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasRange() => $_has(1);
   @$pb.TagNumber(2)
@@ -856,24 +1049,30 @@ class Duration extends $pb.GeneratedMessage {
     return $result;
   }
   Duration._() : super();
-  factory Duration.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory Duration.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory Duration.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory Duration.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'Duration', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Duration',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
     ..aInt64(1, _omitFieldNames ? '' : 'intervalUs', protoName: 'intervalUs')
-    ..hasRequiredFields = false
-  ;
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   Duration clone() => Duration()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  Duration copyWith(void Function(Duration) updates) => super.copyWith((message) => updates(message as Duration)) as Duration;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  Duration copyWith(void Function(Duration) updates) =>
+      super.copyWith((message) => updates(message as Duration)) as Duration;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -882,13 +1081,17 @@ class Duration extends $pb.GeneratedMessage {
   Duration createEmptyInstance() => create();
   static $pb.PbList<Duration> createRepeated() => $pb.PbList<Duration>();
   @$core.pragma('dart2js:noInline')
-  static Duration getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Duration>(create);
+  static Duration getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Duration>(create);
   static Duration? _defaultInstance;
 
   @$pb.TagNumber(1)
   $fixnum.Int64 get intervalUs => $_getI64(0);
   @$pb.TagNumber(1)
-  set intervalUs($fixnum.Int64 v) { $_setInt64(0, v); }
+  set intervalUs($fixnum.Int64 v) {
+    $_setInt64(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasIntervalUs() => $_has(0);
   @$pb.TagNumber(1)
@@ -913,40 +1116,52 @@ class PingResponse extends $pb.GeneratedMessage {
     return $result;
   }
   PingResponse._() : super();
-  factory PingResponse.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory PingResponse.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory PingResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory PingResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'PingResponse', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'PingResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
     ..aInt64(1, _omitFieldNames ? '' : 'entry')
     ..aInt64(2, _omitFieldNames ? '' : 'exit')
-    ..hasRequiredFields = false
-  ;
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   PingResponse clone() => PingResponse()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  PingResponse copyWith(void Function(PingResponse) updates) => super.copyWith((message) => updates(message as PingResponse)) as PingResponse;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  PingResponse copyWith(void Function(PingResponse) updates) =>
+      super.copyWith((message) => updates(message as PingResponse))
+          as PingResponse;
 
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
   static PingResponse create() => PingResponse._();
   PingResponse createEmptyInstance() => create();
-  static $pb.PbList<PingResponse> createRepeated() => $pb.PbList<PingResponse>();
+  static $pb.PbList<PingResponse> createRepeated() =>
+      $pb.PbList<PingResponse>();
   @$core.pragma('dart2js:noInline')
-  static PingResponse getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<PingResponse>(create);
+  static PingResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<PingResponse>(create);
   static PingResponse? _defaultInstance;
 
   @$pb.TagNumber(1)
   $fixnum.Int64 get entry => $_getI64(0);
   @$pb.TagNumber(1)
-  set entry($fixnum.Int64 v) { $_setInt64(0, v); }
+  set entry($fixnum.Int64 v) {
+    $_setInt64(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasEntry() => $_has(0);
   @$pb.TagNumber(1)
@@ -955,7 +1170,10 @@ class PingResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   $fixnum.Int64 get exit => $_getI64(1);
   @$pb.TagNumber(2)
-  set exit($fixnum.Int64 v) { $_setInt64(1, v); }
+  set exit($fixnum.Int64 v) {
+    $_setInt64(1, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasExit() => $_has(1);
   @$pb.TagNumber(2)
@@ -973,24 +1191,30 @@ class Address extends $pb.GeneratedMessage {
     return $result;
   }
   Address._() : super();
-  factory Address.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory Address.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory Address.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory Address.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'Address', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Address',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'address')
-    ..hasRequiredFields = false
-  ;
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   Address clone() => Address()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  Address copyWith(void Function(Address) updates) => super.copyWith((message) => updates(message as Address)) as Address;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  Address copyWith(void Function(Address) updates) =>
+      super.copyWith((message) => updates(message as Address)) as Address;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -999,13 +1223,17 @@ class Address extends $pb.GeneratedMessage {
   Address createEmptyInstance() => create();
   static $pb.PbList<Address> createRepeated() => $pb.PbList<Address>();
   @$core.pragma('dart2js:noInline')
-  static Address getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Address>(create);
+  static Address getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Address>(create);
   static Address? _defaultInstance;
 
   @$pb.TagNumber(1)
   $core.String get address => $_getSZ(0);
   @$pb.TagNumber(1)
-  set address($core.String v) { $_setString(0, v); }
+  set address($core.String v) {
+    $_setString(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasAddress() => $_has(0);
   @$pb.TagNumber(1)
@@ -1023,24 +1251,31 @@ class AddressList extends $pb.GeneratedMessage {
     return $result;
   }
   AddressList._() : super();
-  factory AddressList.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory AddressList.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory AddressList.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory AddressList.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'AddressList', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'AddressList',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
     ..pPS(1, _omitFieldNames ? '' : 'addresses')
-    ..hasRequiredFields = false
-  ;
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   AddressList clone() => AddressList()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  AddressList copyWith(void Function(AddressList) updates) => super.copyWith((message) => updates(message as AddressList)) as AddressList;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  AddressList copyWith(void Function(AddressList) updates) =>
+      super.copyWith((message) => updates(message as AddressList))
+          as AddressList;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -1049,7 +1284,8 @@ class AddressList extends $pb.GeneratedMessage {
   AddressList createEmptyInstance() => create();
   static $pb.PbList<AddressList> createRepeated() => $pb.PbList<AddressList>();
   @$core.pragma('dart2js:noInline')
-  static AddressList getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<AddressList>(create);
+  static AddressList getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<AddressList>(create);
   static AddressList? _defaultInstance;
 
   @$pb.TagNumber(1)
@@ -1067,24 +1303,30 @@ class Balance extends $pb.GeneratedMessage {
     return $result;
   }
   Balance._() : super();
-  factory Balance.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory Balance.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory Balance.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory Balance.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'Balance', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Balance',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
     ..aInt64(1, _omitFieldNames ? '' : 'valueZat', protoName: 'valueZat')
-    ..hasRequiredFields = false
-  ;
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   Balance clone() => Balance()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  Balance copyWith(void Function(Balance) updates) => super.copyWith((message) => updates(message as Balance)) as Balance;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  Balance copyWith(void Function(Balance) updates) =>
+      super.copyWith((message) => updates(message as Balance)) as Balance;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -1093,13 +1335,17 @@ class Balance extends $pb.GeneratedMessage {
   Balance createEmptyInstance() => create();
   static $pb.PbList<Balance> createRepeated() => $pb.PbList<Balance>();
   @$core.pragma('dart2js:noInline')
-  static Balance getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Balance>(create);
+  static Balance getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Balance>(create);
   static Balance? _defaultInstance;
 
   @$pb.TagNumber(1)
   $fixnum.Int64 get valueZat => $_getI64(0);
   @$pb.TagNumber(1)
-  set valueZat($fixnum.Int64 v) { $_setInt64(0, v); }
+  set valueZat($fixnum.Int64 v) {
+    $_setInt64(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasValueZat() => $_has(0);
   @$pb.TagNumber(1)
@@ -1122,34 +1368,48 @@ class GetMempoolTxRequest extends $pb.GeneratedMessage {
     return $result;
   }
   GetMempoolTxRequest._() : super();
-  factory GetMempoolTxRequest.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory GetMempoolTxRequest.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory GetMempoolTxRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetMempoolTxRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'GetMempoolTxRequest', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..p<$core.List<$core.int>>(1, _omitFieldNames ? '' : 'excludeTxidSuffixes', $pb.PbFieldType.PY)
-    ..pc<PoolType>(3, _omitFieldNames ? '' : 'poolTypes', $pb.PbFieldType.KE, protoName: 'poolTypes', valueOf: PoolType.valueOf, enumValues: PoolType.values, defaultEnumValue: PoolType.POOL_TYPE_INVALID)
-    ..hasRequiredFields = false
-  ;
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetMempoolTxRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..p<$core.List<$core.int>>(
+        1, _omitFieldNames ? '' : 'excludeTxidSuffixes', $pb.PbFieldType.PY)
+    ..pc<PoolType>(3, _omitFieldNames ? '' : 'poolTypes', $pb.PbFieldType.KE,
+        protoName: 'poolTypes',
+        valueOf: PoolType.valueOf,
+        enumValues: PoolType.values,
+        defaultEnumValue: PoolType.POOL_TYPE_INVALID)
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   GetMempoolTxRequest clone() => GetMempoolTxRequest()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  GetMempoolTxRequest copyWith(void Function(GetMempoolTxRequest) updates) => super.copyWith((message) => updates(message as GetMempoolTxRequest)) as GetMempoolTxRequest;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetMempoolTxRequest copyWith(void Function(GetMempoolTxRequest) updates) =>
+      super.copyWith((message) => updates(message as GetMempoolTxRequest))
+          as GetMempoolTxRequest;
 
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
   static GetMempoolTxRequest create() => GetMempoolTxRequest._();
   GetMempoolTxRequest createEmptyInstance() => create();
-  static $pb.PbList<GetMempoolTxRequest> createRepeated() => $pb.PbList<GetMempoolTxRequest>();
+  static $pb.PbList<GetMempoolTxRequest> createRepeated() =>
+      $pb.PbList<GetMempoolTxRequest>();
   @$core.pragma('dart2js:noInline')
-  static GetMempoolTxRequest getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<GetMempoolTxRequest>(create);
+  static GetMempoolTxRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetMempoolTxRequest>(create);
   static GetMempoolTxRequest? _defaultInstance;
 
   /// A list of transaction ID byte string suffixes that should be excluded
@@ -1205,30 +1465,37 @@ class TreeState extends $pb.GeneratedMessage {
     return $result;
   }
   TreeState._() : super();
-  factory TreeState.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory TreeState.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory TreeState.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory TreeState.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'TreeState', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'TreeState',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'network')
-    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'height', $pb.PbFieldType.OU6, defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'height', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOS(3, _omitFieldNames ? '' : 'hash')
     ..a<$core.int>(4, _omitFieldNames ? '' : 'time', $pb.PbFieldType.OU3)
     ..aOS(5, _omitFieldNames ? '' : 'saplingTree', protoName: 'saplingTree')
     ..aOS(6, _omitFieldNames ? '' : 'orchardTree', protoName: 'orchardTree')
     ..aOS(7, _omitFieldNames ? '' : 'ironwoodTree', protoName: 'ironwoodTree')
-    ..hasRequiredFields = false
-  ;
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   TreeState clone() => TreeState()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  TreeState copyWith(void Function(TreeState) updates) => super.copyWith((message) => updates(message as TreeState)) as TreeState;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  TreeState copyWith(void Function(TreeState) updates) =>
+      super.copyWith((message) => updates(message as TreeState)) as TreeState;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -1237,13 +1504,17 @@ class TreeState extends $pb.GeneratedMessage {
   TreeState createEmptyInstance() => create();
   static $pb.PbList<TreeState> createRepeated() => $pb.PbList<TreeState>();
   @$core.pragma('dart2js:noInline')
-  static TreeState getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<TreeState>(create);
+  static TreeState getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<TreeState>(create);
   static TreeState? _defaultInstance;
 
   @$pb.TagNumber(1)
   $core.String get network => $_getSZ(0);
   @$pb.TagNumber(1)
-  set network($core.String v) { $_setString(0, v); }
+  set network($core.String v) {
+    $_setString(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasNetwork() => $_has(0);
   @$pb.TagNumber(1)
@@ -1252,7 +1523,10 @@ class TreeState extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   $fixnum.Int64 get height => $_getI64(1);
   @$pb.TagNumber(2)
-  set height($fixnum.Int64 v) { $_setInt64(1, v); }
+  set height($fixnum.Int64 v) {
+    $_setInt64(1, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasHeight() => $_has(1);
   @$pb.TagNumber(2)
@@ -1261,7 +1535,10 @@ class TreeState extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   $core.String get hash => $_getSZ(2);
   @$pb.TagNumber(3)
-  set hash($core.String v) { $_setString(2, v); }
+  set hash($core.String v) {
+    $_setString(2, v);
+  }
+
   @$pb.TagNumber(3)
   $core.bool hasHash() => $_has(2);
   @$pb.TagNumber(3)
@@ -1270,7 +1547,10 @@ class TreeState extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   $core.int get time => $_getIZ(3);
   @$pb.TagNumber(4)
-  set time($core.int v) { $_setUnsignedInt32(3, v); }
+  set time($core.int v) {
+    $_setUnsignedInt32(3, v);
+  }
+
   @$pb.TagNumber(4)
   $core.bool hasTime() => $_has(3);
   @$pb.TagNumber(4)
@@ -1279,7 +1559,10 @@ class TreeState extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   $core.String get saplingTree => $_getSZ(4);
   @$pb.TagNumber(5)
-  set saplingTree($core.String v) { $_setString(4, v); }
+  set saplingTree($core.String v) {
+    $_setString(4, v);
+  }
+
   @$pb.TagNumber(5)
   $core.bool hasSaplingTree() => $_has(4);
   @$pb.TagNumber(5)
@@ -1288,7 +1571,10 @@ class TreeState extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   $core.String get orchardTree => $_getSZ(5);
   @$pb.TagNumber(6)
-  set orchardTree($core.String v) { $_setString(5, v); }
+  set orchardTree($core.String v) {
+    $_setString(5, v);
+  }
+
   @$pb.TagNumber(6)
   $core.bool hasOrchardTree() => $_has(5);
   @$pb.TagNumber(6)
@@ -1297,7 +1583,10 @@ class TreeState extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   $core.String get ironwoodTree => $_getSZ(6);
   @$pb.TagNumber(7)
-  set ironwoodTree($core.String v) { $_setString(6, v); }
+  set ironwoodTree($core.String v) {
+    $_setString(6, v);
+  }
+
   @$pb.TagNumber(7)
   $core.bool hasIronwoodTree() => $_has(6);
   @$pb.TagNumber(7)
@@ -1323,41 +1612,60 @@ class GetSubtreeRootsArg extends $pb.GeneratedMessage {
     return $result;
   }
   GetSubtreeRootsArg._() : super();
-  factory GetSubtreeRootsArg.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory GetSubtreeRootsArg.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory GetSubtreeRootsArg.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetSubtreeRootsArg.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'GetSubtreeRootsArg', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..a<$core.int>(1, _omitFieldNames ? '' : 'startIndex', $pb.PbFieldType.OU3, protoName: 'startIndex')
-    ..e<ShieldedProtocol>(2, _omitFieldNames ? '' : 'shieldedProtocol', $pb.PbFieldType.OE, protoName: 'shieldedProtocol', defaultOrMaker: ShieldedProtocol.sapling, valueOf: ShieldedProtocol.valueOf, enumValues: ShieldedProtocol.values)
-    ..a<$core.int>(3, _omitFieldNames ? '' : 'maxEntries', $pb.PbFieldType.OU3, protoName: 'maxEntries')
-    ..hasRequiredFields = false
-  ;
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetSubtreeRootsArg',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..a<$core.int>(1, _omitFieldNames ? '' : 'startIndex', $pb.PbFieldType.OU3,
+        protoName: 'startIndex')
+    ..e<ShieldedProtocol>(
+        2, _omitFieldNames ? '' : 'shieldedProtocol', $pb.PbFieldType.OE,
+        protoName: 'shieldedProtocol',
+        defaultOrMaker: ShieldedProtocol.sapling,
+        valueOf: ShieldedProtocol.valueOf,
+        enumValues: ShieldedProtocol.values)
+    ..a<$core.int>(3, _omitFieldNames ? '' : 'maxEntries', $pb.PbFieldType.OU3,
+        protoName: 'maxEntries')
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   GetSubtreeRootsArg clone() => GetSubtreeRootsArg()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  GetSubtreeRootsArg copyWith(void Function(GetSubtreeRootsArg) updates) => super.copyWith((message) => updates(message as GetSubtreeRootsArg)) as GetSubtreeRootsArg;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetSubtreeRootsArg copyWith(void Function(GetSubtreeRootsArg) updates) =>
+      super.copyWith((message) => updates(message as GetSubtreeRootsArg))
+          as GetSubtreeRootsArg;
 
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
   static GetSubtreeRootsArg create() => GetSubtreeRootsArg._();
   GetSubtreeRootsArg createEmptyInstance() => create();
-  static $pb.PbList<GetSubtreeRootsArg> createRepeated() => $pb.PbList<GetSubtreeRootsArg>();
+  static $pb.PbList<GetSubtreeRootsArg> createRepeated() =>
+      $pb.PbList<GetSubtreeRootsArg>();
   @$core.pragma('dart2js:noInline')
-  static GetSubtreeRootsArg getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<GetSubtreeRootsArg>(create);
+  static GetSubtreeRootsArg getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetSubtreeRootsArg>(create);
   static GetSubtreeRootsArg? _defaultInstance;
 
   @$pb.TagNumber(1)
   $core.int get startIndex => $_getIZ(0);
   @$pb.TagNumber(1)
-  set startIndex($core.int v) { $_setUnsignedInt32(0, v); }
+  set startIndex($core.int v) {
+    $_setUnsignedInt32(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasStartIndex() => $_has(0);
   @$pb.TagNumber(1)
@@ -1366,7 +1674,10 @@ class GetSubtreeRootsArg extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   ShieldedProtocol get shieldedProtocol => $_getN(1);
   @$pb.TagNumber(2)
-  set shieldedProtocol(ShieldedProtocol v) { $_setField(2, v); }
+  set shieldedProtocol(ShieldedProtocol v) {
+    $_setField(2, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasShieldedProtocol() => $_has(1);
   @$pb.TagNumber(2)
@@ -1375,7 +1686,10 @@ class GetSubtreeRootsArg extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   $core.int get maxEntries => $_getIZ(2);
   @$pb.TagNumber(3)
-  set maxEntries($core.int v) { $_setUnsignedInt32(2, v); }
+  set maxEntries($core.int v) {
+    $_setUnsignedInt32(2, v);
+  }
+
   @$pb.TagNumber(3)
   $core.bool hasMaxEntries() => $_has(2);
   @$pb.TagNumber(3)
@@ -1401,26 +1715,39 @@ class SubtreeRoot extends $pb.GeneratedMessage {
     return $result;
   }
   SubtreeRoot._() : super();
-  factory SubtreeRoot.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory SubtreeRoot.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory SubtreeRoot.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory SubtreeRoot.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'SubtreeRoot', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..a<$core.List<$core.int>>(2, _omitFieldNames ? '' : 'rootHash', $pb.PbFieldType.OY, protoName: 'rootHash')
-    ..a<$core.List<$core.int>>(3, _omitFieldNames ? '' : 'completingBlockHash', $pb.PbFieldType.OY, protoName: 'completingBlockHash')
-    ..a<$fixnum.Int64>(4, _omitFieldNames ? '' : 'completingBlockHeight', $pb.PbFieldType.OU6, protoName: 'completingBlockHeight', defaultOrMaker: $fixnum.Int64.ZERO)
-    ..hasRequiredFields = false
-  ;
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SubtreeRoot',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..a<$core.List<$core.int>>(
+        2, _omitFieldNames ? '' : 'rootHash', $pb.PbFieldType.OY,
+        protoName: 'rootHash')
+    ..a<$core.List<$core.int>>(
+        3, _omitFieldNames ? '' : 'completingBlockHash', $pb.PbFieldType.OY,
+        protoName: 'completingBlockHash')
+    ..a<$fixnum.Int64>(
+        4, _omitFieldNames ? '' : 'completingBlockHeight', $pb.PbFieldType.OU6,
+        protoName: 'completingBlockHeight', defaultOrMaker: $fixnum.Int64.ZERO)
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   SubtreeRoot clone() => SubtreeRoot()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  SubtreeRoot copyWith(void Function(SubtreeRoot) updates) => super.copyWith((message) => updates(message as SubtreeRoot)) as SubtreeRoot;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  SubtreeRoot copyWith(void Function(SubtreeRoot) updates) =>
+      super.copyWith((message) => updates(message as SubtreeRoot))
+          as SubtreeRoot;
 
   $pb.BuilderInfo get info_ => _i;
 
@@ -1429,13 +1756,17 @@ class SubtreeRoot extends $pb.GeneratedMessage {
   SubtreeRoot createEmptyInstance() => create();
   static $pb.PbList<SubtreeRoot> createRepeated() => $pb.PbList<SubtreeRoot>();
   @$core.pragma('dart2js:noInline')
-  static SubtreeRoot getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SubtreeRoot>(create);
+  static SubtreeRoot getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SubtreeRoot>(create);
   static SubtreeRoot? _defaultInstance;
 
   @$pb.TagNumber(2)
   $core.List<$core.int> get rootHash => $_getN(0);
   @$pb.TagNumber(2)
-  set rootHash($core.List<$core.int> v) { $_setBytes(0, v); }
+  set rootHash($core.List<$core.int> v) {
+    $_setBytes(0, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasRootHash() => $_has(0);
   @$pb.TagNumber(2)
@@ -1444,7 +1775,10 @@ class SubtreeRoot extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   $core.List<$core.int> get completingBlockHash => $_getN(1);
   @$pb.TagNumber(3)
-  set completingBlockHash($core.List<$core.int> v) { $_setBytes(1, v); }
+  set completingBlockHash($core.List<$core.int> v) {
+    $_setBytes(1, v);
+  }
+
   @$pb.TagNumber(3)
   $core.bool hasCompletingBlockHash() => $_has(1);
   @$pb.TagNumber(3)
@@ -1453,7 +1787,10 @@ class SubtreeRoot extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   $fixnum.Int64 get completingBlockHeight => $_getI64(2);
   @$pb.TagNumber(4)
-  set completingBlockHeight($fixnum.Int64 v) { $_setInt64(2, v); }
+  set completingBlockHeight($fixnum.Int64 v) {
+    $_setInt64(2, v);
+  }
+
   @$pb.TagNumber(4)
   $core.bool hasCompletingBlockHeight() => $_has(2);
   @$pb.TagNumber(4)
@@ -1481,35 +1818,47 @@ class GetAddressUtxosArg extends $pb.GeneratedMessage {
     return $result;
   }
   GetAddressUtxosArg._() : super();
-  factory GetAddressUtxosArg.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory GetAddressUtxosArg.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory GetAddressUtxosArg.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetAddressUtxosArg.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'GetAddressUtxosArg', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetAddressUtxosArg',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
     ..pPS(1, _omitFieldNames ? '' : 'addresses')
-    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'startHeight', $pb.PbFieldType.OU6, protoName: 'startHeight', defaultOrMaker: $fixnum.Int64.ZERO)
-    ..a<$core.int>(3, _omitFieldNames ? '' : 'maxEntries', $pb.PbFieldType.OU3, protoName: 'maxEntries')
-    ..hasRequiredFields = false
-  ;
+    ..a<$fixnum.Int64>(
+        2, _omitFieldNames ? '' : 'startHeight', $pb.PbFieldType.OU6,
+        protoName: 'startHeight', defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$core.int>(3, _omitFieldNames ? '' : 'maxEntries', $pb.PbFieldType.OU3,
+        protoName: 'maxEntries')
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
   GetAddressUtxosArg clone() => GetAddressUtxosArg()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  GetAddressUtxosArg copyWith(void Function(GetAddressUtxosArg) updates) => super.copyWith((message) => updates(message as GetAddressUtxosArg)) as GetAddressUtxosArg;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetAddressUtxosArg copyWith(void Function(GetAddressUtxosArg) updates) =>
+      super.copyWith((message) => updates(message as GetAddressUtxosArg))
+          as GetAddressUtxosArg;
 
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
   static GetAddressUtxosArg create() => GetAddressUtxosArg._();
   GetAddressUtxosArg createEmptyInstance() => create();
-  static $pb.PbList<GetAddressUtxosArg> createRepeated() => $pb.PbList<GetAddressUtxosArg>();
+  static $pb.PbList<GetAddressUtxosArg> createRepeated() =>
+      $pb.PbList<GetAddressUtxosArg>();
   @$core.pragma('dart2js:noInline')
-  static GetAddressUtxosArg getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<GetAddressUtxosArg>(create);
+  static GetAddressUtxosArg getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetAddressUtxosArg>(create);
   static GetAddressUtxosArg? _defaultInstance;
 
   @$pb.TagNumber(1)
@@ -1518,7 +1867,10 @@ class GetAddressUtxosArg extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   $fixnum.Int64 get startHeight => $_getI64(1);
   @$pb.TagNumber(2)
-  set startHeight($fixnum.Int64 v) { $_setInt64(1, v); }
+  set startHeight($fixnum.Int64 v) {
+    $_setInt64(1, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasStartHeight() => $_has(1);
   @$pb.TagNumber(2)
@@ -1527,7 +1879,10 @@ class GetAddressUtxosArg extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   $core.int get maxEntries => $_getIZ(2);
   @$pb.TagNumber(3)
-  set maxEntries($core.int v) { $_setUnsignedInt32(2, v); }
+  set maxEntries($core.int v) {
+    $_setUnsignedInt32(2, v);
+  }
+
   @$pb.TagNumber(3)
   $core.bool hasMaxEntries() => $_has(2);
   @$pb.TagNumber(3)
@@ -1565,44 +1920,60 @@ class GetAddressUtxosReply extends $pb.GeneratedMessage {
     return $result;
   }
   GetAddressUtxosReply._() : super();
-  factory GetAddressUtxosReply.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory GetAddressUtxosReply.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory GetAddressUtxosReply.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetAddressUtxosReply.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'GetAddressUtxosReply', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..a<$core.List<$core.int>>(1, _omitFieldNames ? '' : 'txid', $pb.PbFieldType.OY)
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetAddressUtxosReply',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..a<$core.List<$core.int>>(
+        1, _omitFieldNames ? '' : 'txid', $pb.PbFieldType.OY)
     ..a<$core.int>(2, _omitFieldNames ? '' : 'index', $pb.PbFieldType.O3)
-    ..a<$core.List<$core.int>>(3, _omitFieldNames ? '' : 'script', $pb.PbFieldType.OY)
+    ..a<$core.List<$core.int>>(
+        3, _omitFieldNames ? '' : 'script', $pb.PbFieldType.OY)
     ..aInt64(4, _omitFieldNames ? '' : 'valueZat', protoName: 'valueZat')
-    ..a<$fixnum.Int64>(5, _omitFieldNames ? '' : 'height', $pb.PbFieldType.OU6, defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(5, _omitFieldNames ? '' : 'height', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOS(6, _omitFieldNames ? '' : 'address')
-    ..hasRequiredFields = false
-  ;
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
-  GetAddressUtxosReply clone() => GetAddressUtxosReply()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  GetAddressUtxosReply copyWith(void Function(GetAddressUtxosReply) updates) => super.copyWith((message) => updates(message as GetAddressUtxosReply)) as GetAddressUtxosReply;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  GetAddressUtxosReply clone() =>
+      GetAddressUtxosReply()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetAddressUtxosReply copyWith(void Function(GetAddressUtxosReply) updates) =>
+      super.copyWith((message) => updates(message as GetAddressUtxosReply))
+          as GetAddressUtxosReply;
 
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
   static GetAddressUtxosReply create() => GetAddressUtxosReply._();
   GetAddressUtxosReply createEmptyInstance() => create();
-  static $pb.PbList<GetAddressUtxosReply> createRepeated() => $pb.PbList<GetAddressUtxosReply>();
+  static $pb.PbList<GetAddressUtxosReply> createRepeated() =>
+      $pb.PbList<GetAddressUtxosReply>();
   @$core.pragma('dart2js:noInline')
-  static GetAddressUtxosReply getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<GetAddressUtxosReply>(create);
+  static GetAddressUtxosReply getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetAddressUtxosReply>(create);
   static GetAddressUtxosReply? _defaultInstance;
 
   @$pb.TagNumber(1)
   $core.List<$core.int> get txid => $_getN(0);
   @$pb.TagNumber(1)
-  set txid($core.List<$core.int> v) { $_setBytes(0, v); }
+  set txid($core.List<$core.int> v) {
+    $_setBytes(0, v);
+  }
+
   @$pb.TagNumber(1)
   $core.bool hasTxid() => $_has(0);
   @$pb.TagNumber(1)
@@ -1611,7 +1982,10 @@ class GetAddressUtxosReply extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   $core.int get index => $_getIZ(1);
   @$pb.TagNumber(2)
-  set index($core.int v) { $_setSignedInt32(1, v); }
+  set index($core.int v) {
+    $_setSignedInt32(1, v);
+  }
+
   @$pb.TagNumber(2)
   $core.bool hasIndex() => $_has(1);
   @$pb.TagNumber(2)
@@ -1620,7 +1994,10 @@ class GetAddressUtxosReply extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   $core.List<$core.int> get script => $_getN(2);
   @$pb.TagNumber(3)
-  set script($core.List<$core.int> v) { $_setBytes(2, v); }
+  set script($core.List<$core.int> v) {
+    $_setBytes(2, v);
+  }
+
   @$pb.TagNumber(3)
   $core.bool hasScript() => $_has(2);
   @$pb.TagNumber(3)
@@ -1629,7 +2006,10 @@ class GetAddressUtxosReply extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   $fixnum.Int64 get valueZat => $_getI64(3);
   @$pb.TagNumber(4)
-  set valueZat($fixnum.Int64 v) { $_setInt64(3, v); }
+  set valueZat($fixnum.Int64 v) {
+    $_setInt64(3, v);
+  }
+
   @$pb.TagNumber(4)
   $core.bool hasValueZat() => $_has(3);
   @$pb.TagNumber(4)
@@ -1638,7 +2018,10 @@ class GetAddressUtxosReply extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   $fixnum.Int64 get height => $_getI64(4);
   @$pb.TagNumber(5)
-  set height($fixnum.Int64 v) { $_setInt64(4, v); }
+  set height($fixnum.Int64 v) {
+    $_setInt64(4, v);
+  }
+
   @$pb.TagNumber(5)
   $core.bool hasHeight() => $_has(4);
   @$pb.TagNumber(5)
@@ -1647,7 +2030,10 @@ class GetAddressUtxosReply extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   $core.String get address => $_getSZ(5);
   @$pb.TagNumber(6)
-  set address($core.String v) { $_setString(5, v); }
+  set address($core.String v) {
+    $_setString(5, v);
+  }
+
   @$pb.TagNumber(6)
   $core.bool hasAddress() => $_has(5);
   @$pb.TagNumber(6)
@@ -1665,39 +2051,52 @@ class GetAddressUtxosReplyList extends $pb.GeneratedMessage {
     return $result;
   }
   GetAddressUtxosReplyList._() : super();
-  factory GetAddressUtxosReplyList.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory GetAddressUtxosReplyList.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  factory GetAddressUtxosReplyList.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetAddressUtxosReplyList.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'GetAddressUtxosReplyList', package: const $pb.PackageName(_omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'), createEmptyInstance: create)
-    ..pc<GetAddressUtxosReply>(1, _omitFieldNames ? '' : 'addressUtxos', $pb.PbFieldType.PM, protoName: 'addressUtxos', subBuilder: GetAddressUtxosReply.create)
-    ..hasRequiredFields = false
-  ;
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetAddressUtxosReplyList',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'cash.z.wallet.sdk.rpc'),
+      createEmptyInstance: create)
+    ..pc<GetAddressUtxosReply>(
+        1, _omitFieldNames ? '' : 'addressUtxos', $pb.PbFieldType.PM,
+        protoName: 'addressUtxos', subBuilder: GetAddressUtxosReply.create)
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
-  GetAddressUtxosReplyList clone() => GetAddressUtxosReplyList()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  GetAddressUtxosReplyList copyWith(void Function(GetAddressUtxosReplyList) updates) => super.copyWith((message) => updates(message as GetAddressUtxosReplyList)) as GetAddressUtxosReplyList;
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  GetAddressUtxosReplyList clone() =>
+      GetAddressUtxosReplyList()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetAddressUtxosReplyList copyWith(
+          void Function(GetAddressUtxosReplyList) updates) =>
+      super.copyWith((message) => updates(message as GetAddressUtxosReplyList))
+          as GetAddressUtxosReplyList;
 
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
   static GetAddressUtxosReplyList create() => GetAddressUtxosReplyList._();
   GetAddressUtxosReplyList createEmptyInstance() => create();
-  static $pb.PbList<GetAddressUtxosReplyList> createRepeated() => $pb.PbList<GetAddressUtxosReplyList>();
+  static $pb.PbList<GetAddressUtxosReplyList> createRepeated() =>
+      $pb.PbList<GetAddressUtxosReplyList>();
   @$core.pragma('dart2js:noInline')
-  static GetAddressUtxosReplyList getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<GetAddressUtxosReplyList>(create);
+  static GetAddressUtxosReplyList getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetAddressUtxosReplyList>(create);
   static GetAddressUtxosReplyList? _defaultInstance;
 
   @$pb.TagNumber(1)
   $pb.PbList<GetAddressUtxosReply> get addressUtxos => $_getList(0);
 }
 
-
 const _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');
-const _omitMessageNames = $core.bool.fromEnvironment('protobuf.omit_message_names');
+const _omitMessageNames =
+    $core.bool.fromEnvironment('protobuf.omit_message_names');

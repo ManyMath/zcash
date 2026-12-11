@@ -22,12 +22,14 @@ fields (`PoolType.IRONWOOD`, `TreeState.ironwoodTree`,
 `ShieldedProtocol.ironwood`, `ChainMetadata.ironwoodCommitmentTreeSize`,
 `CompactTx.ironwoodActions`) numbered as in `zcash_client_backend` 0.25.
 
-`lib/src/grpc` is generated from `proto/`; do not edit it. On this branch it is
-generated with `protoc_plugin` 22.1.0, for `protobuf` 4 and `grpc` 4, the
-versions Stack Wallet resolves. Regenerate from the repository root with that
-`protoc_plugin` version activated:
+`lib/src/grpc` is generated from `proto/`; do not edit it. It is generated with
+`protoc_plugin` 22.1.0, for `protobuf` 4 and `grpc` 4, the versions Stack
+Wallet resolves, and then formatted, since `protoc_plugin` does not format what
+it writes. Regenerate from the repository root with that `protoc_plugin`
+version activated:
 
 ```sh
 protoc --dart_out=grpc:packages/zcash/lib/src/grpc \
   --proto_path=packages/zcash/proto compact_formats.proto service.proto
+dart format packages/zcash/lib/src/grpc
 ```
