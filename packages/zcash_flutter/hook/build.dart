@@ -159,6 +159,11 @@ void main(List<String> args) async {
           targetDir: targetTempDir,
           architecture: arch,
           simulator: input.config.code.iOS.targetSdk == IOSSdk.iPhoneSimulator,
+          // code_assets 2.2.0 deprecates targetVersion for
+          // deploymentVersion.major, which 1.x does not have; the package
+          // takes code_assets from 1.2.1, which apps such as Stack Wallet
+          // resolve.
+          // ignore: deprecated_member_use
           deploymentTarget: input.config.code.iOS.targetVersion,
           release: release,
         );
